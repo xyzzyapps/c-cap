@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Ĉ (c cap) is an experimental extension to C for capsular programming: strong encapsulation, refinement types, contracts, move-linearity, and defer.">
+  <title>Ĉ — c cap &middot; Capsular programming for C</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+  <script>document.documentElement.classList.add('js');</script>
+</head>
+<body>
+  <a class="skip-link" href="#main">Skip to content</a>
+
+  <header class="site-header">
+    <nav class="nav container" aria-label="Main navigation">
+      <a class="brand" href="#top">
+        <img src="logo.svg" width="40" height="40" alt="">
+        <span class="brand-name">Ĉ <span class="brand-sub">c cap</span></span>
+      </a>
+      <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">
+        <span></span><span></span><span></span>
+      </button>
+      <ul class="nav-links" id="nav-links">
+        <li><a href="#overview">Overview</a></li>
+        <li><a href="#features">Features</a></li>
+        <li><a href="#capsular">Capsular</a></li>
+        <li><a href="#safety">Safety</a></li>
+        <li><a href="#syntax">Syntax</a></li>
+        <li><a href="#tooling">Tooling</a></li>
+        <li><a class="nav-cta" href="https://github.com/xyzzyapps/c-cap" target="_blank" rel="noopener">GitHub</a></li>
+      </ul>
+    </nav>
+  </header>
+
+  <main id="main">
+    <section class="hero container" id="overview">
+      <div class="hero-copy">
+        <p class="eyebrow"><span class="eyebrow-dot"></span> Experimental extension to C</p>
+        <h1>C with a <span class="hat-word">hat</span>.<span class="h1-sub">Capsular programming for C.</span></h1>
+        <p class="lede">Ĉ — pronounced <strong>c cap</strong> — is an experimental extension to C that aims at supporting <strong>strong encapsulation</strong> in C along with <strong>refinement types</strong>, <strong>contracts</strong>, <strong>move-linearity</strong>, and <strong>defer</strong>. Its encapsulation model is called <em>capsular programming</em>.</p>
+        <div class="hero-actions">
+          <a class="btn btn-primary" href="#features">Explore features <span aria-hidden="true">&rarr;</span></a>
+          <a class="btn btn-ghost" href="https://github.com/xyzzyapps/c-cap" target="_blank" rel="noopener">View on GitHub</a>
+        </div>
+        <ul class="hero-tags" aria-label="Key traits">
+          <li>No preprocessor</li>
+          <li>Single <code>.rc</code> dialect</li>
+          <li>C ABI</li>
+          <li>TinyCC fork</li>
+        </ul>
+      </div>
+
+      <div class="hero-visual" aria-label="Example Ĉ program">
+        <div class="code-card hero-code">
+          <div class="code-head">
+            <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="code-file">capsule.rc</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="js-code">module app.ui;
+layer ui: db;
+
+import core.stdc.stdio;
+
+fn print_log(int v) { printf("log %d\n", v); }
+fn dbl(int v) -> int => v * 2;
+
+fn compute[log: fn(int), op: fn(int) -> int](int x) -> int {
+    log(x);
+    return op(x);
+}
+
+@capsule
+@export
+fn main() -> int {
+    let n: int = compute[print_log, dbl](5);
+    printf("result = %d\n", n);
+    return 0;
+}</code></pre>
+        </div>
+        <p class="hero-caption">Hard errors: <code>Capsule Violation</code> and socket-count mismatch. Runtime checks can be disabled with <code>-no-refine-check</code>.</p>
+      </div>
+    </section>
+
+    <section class="stats container" aria-label="Project facts">
+      <div class="stat"><strong>119</strong><span>tests passing</span></div>
+      <div class="stat"><strong>0</strong><span>preprocessor directives</span></div>
+      <div class="stat"><strong>4</strong><span>target architectures</span></div>
+      <div class="stat"><strong>.rc</strong><span>one dialect extension</span></div>
+      <div class="stat"><strong>C ABI</strong><span>no GC, no RTTI</span></div>
+    </section>
+
+    <section class="section container" id="pillars">
+      <div class="section-head reveal">
+        <p class="section-tag">Why Ĉ</p>
+        <h2>A small dialect with a big idea: capsules, not globals.</h2>
+        <p>Ĉ keeps the C ABI and adds the tools to say what may call what, what values are valid, and who owns a pointer.</p>
+      </div>
+      <div class="pillars">
+        <article class="pillar reveal">
+          <div class="pillar-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="7" width="18" height="10" rx="5"/><path d="M12 7v10"/><path d="M7 4v3M17 4v3M7 17v3M17 17v3"/></svg>
+          </div>
+          <h3>Capsular programming</h3>
+          <p>Every function is a leaf or a capsule. Capsules declare capability sockets; callers wire concrete functions in. Layers gate by-name calls, and breakage is a hard compile error.</p>
+          <code>fn compute[log: fn(int)](int x) -&gt; int</code>
+        </article>
+        <article class="pillar reveal">
+          <div class="pillar-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l7 4v5c0 4.5-3 7.5-7 9-4-1.5-7-4.5-7-9V7l7-4z"/><path d="M9 12l2 2 4-4"/></svg>
+          </div>
+          <h3>Refinement types &amp; contracts</h3>
+          <p>Predicates refine base types without changing layout. Struct invariants guard aggregates; <code>in</code> and <code>out (result)</code> contracts check at function boundaries.</p>
+          <code>refined int Pos where (this &gt; 0);</code>
+        </article>
+        <article class="pillar reveal">
+          <div class="pillar-icon" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h10M4 17h7"/><path d="M17 14l3 3 3-3" transform="translate(-2 -2)"/></svg>
+          </div>
+          <h3>C without the rough edges</h3>
+          <p>No preprocessor: <code>import pkg.name;</code> instead. <code>defer</code> cleans up at block exit, move-linearity tracks ownership, and bounds checks are on by default.</p>
+          <code>defer close(fd); move int* q = move p;</code>
+        </article>
+      </div>
+    </section>
+
+    <section class="section container" id="features">
+      <div class="section-head reveal">
+        <p class="section-tag">Feature atlas</p>
+        <h2>Everything in the language, in one map.</h2>
+        <p>Filter by area to explore the dialect, type system, static checks, capsular model, and tooling.</p>
+      </div>
+
+      <div class="filter-bar reveal" role="group" aria-label="Filter features">
+        <button class="filter-btn is-active" type="button" data-filter="all" aria-pressed="true">All</button>
+        <button class="filter-btn" type="button" data-filter="capsular" aria-pressed="false">Capsular</button>
+        <button class="filter-btn" type="button" data-filter="safety" aria-pressed="false">Safety</button>
+        <button class="filter-btn" type="button" data-filter="types" aria-pressed="false">Types</button>
+        <button class="filter-btn" type="button" data-filter="syntax" aria-pressed="false">Syntax</button>
+        <button class="filter-btn" type="button" data-filter="modules" aria-pressed="false">Modules</button>
+        <button class="filter-btn" type="button" data-filter="methods" aria-pressed="false">Methods</button>
+        <button class="filter-btn" type="button" data-filter="tooling" aria-pressed="false">Tooling</button>
+        <span class="filter-count" id="filter-count">20 features</span>
+      </div>
+
+      <div class="feature-grid" id="feature-grid">
+        <article class="feature-card reveal" data-cat="capsular">
+          <div class="card-top"><span class="card-tag">Capsular</span></div>
+          <h3>Capsules with sockets</h3>
+          <p>Socket blocks become leading function-pointer parameters. Calls wire concrete capabilities in at the call site.</p>
+          <pre><code class="js-code">fn compute[log: fn(int), op: fn(int) -> int](int x) -> int {
+    log(x);
+    return op(x);
+}
+compute[my_log, dbl](5);</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="capsular">
+          <div class="card-top"><span class="card-tag">Capsular</span></div>
+          <h3>Layers &amp; packages</h3>
+          <p><code>module a.b.c;</code> sets the package to <code>a</code>. A layer lists which layers it may call, within the same package.</p>
+          <pre><code class="js-code">module app.ui;
+layer ui: db, util;
+
+// allowed: ui -> db, ui -> util
+// anything else: Capsule Violation</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="capsular">
+          <div class="card-top"><span class="card-tag">Capsular</span></div>
+          <h3>Decorators &amp; @import</h3>
+          <p>Attach linkage and platform metadata, or inline a library module by name with <code>@import</code>.</p>
+          <pre><code class="js-code">@import("mylib")
+@wasi("wasi_unstable", "fd_write")
+fn host_write(int fd, int iov, int iovcnt, int nwritten) -> int;
+
+@capsule
+@export
+fn main() -> int { /* ... */ }</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="syntax">
+          <div class="card-top"><span class="card-tag">Syntax</span></div>
+          <h3>fn, let &amp; cast&lt;T&gt;</h3>
+          <p>CapsuleC-style declarations and expressions integrate with C: <code>-&gt;</code> return types, <code>=&gt;</code> shorthand, <code>let</code> locals, generic casts, and nested function-pointer types.</p>
+          <pre><code class="js-code">fn add(int a, int b) -> int => a + b;
+let pi: float = 3.9;
+let k: int = cast<int>(pi);
+fn(int) -> int f = twice;</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="safety">
+          <div class="card-top"><span class="card-tag">Safety</span></div>
+          <h3>Refinement types</h3>
+          <p>Refine a base type with a predicate. The ABI is erased; checks run on init, assignment, casts, parameters, and container or pointer stores.</p>
+          <pre><code class="js-code">refined int Pos where (this > 0);
+refined Range ValidRange where (this.lo <= this.hi);
+
+Pos p = 3;   // checked at runtime</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="safety">
+          <div class="card-top"><span class="card-tag">Safety</span></div>
+          <h3>Struct invariants</h3>
+          <p>Keep aggregate values valid by construction. Invariants are checked after field stores, whole-object assignment, parameter passing, returns, and casts.</p>
+          <pre><code class="js-code">struct Range {
+    int lo;
+    int hi;
+    invariant (this.lo <= this.hi);
+};</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="safety">
+          <div class="card-top"><span class="card-tag">Safety</span></div>
+          <h3>in / out contracts</h3>
+          <p>Preconditions and postconditions sit between the signature and body. <code>out (result)</code> names the return value; void functions get an out check on fall-through too.</p>
+          <pre><code class="js-code">int add10(int x)
+in  { assert(x > 0); }
+out (result) { assert(result >= 10); }
+{ return x + 10; }</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="safety">
+          <div class="card-top"><span class="card-tag">Safety</span></div>
+          <h3>Move linearity</h3>
+          <p><code>move T*</code> denotes unique ownership. Unary <code>move</code> transfers a pointer and nulls the source; use-after-move and double-move warn.</p>
+          <pre><code class="js-code">move int* p = cast(move int*)malloc(sizeof(int));
+move int* q = move p;
+// p is moved; reassigning p clears the mark</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="safety">
+          <div class="card-top"><span class="card-tag">Safety</span></div>
+          <h3>Assert &amp; enum exhaustiveness</h3>
+          <p>Runtime <code>assert(cond, "message")</code> requires a string message. Switching on an enum without every case warns.</p>
+          <pre><code class="js-code">assert(x > 0, "x must be positive");
+switch (color) {
+    case Red:   /* ... */ break;
+    case Green: /* ... */ break;
+    // warns: missing Blue
+}</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="types">
+          <div class="card-top"><span class="card-tag">Types</span></div>
+          <h3>Nullable types</h3>
+          <p><code>T?</code> carries nullability in the type. Compare with <code>null</code>; unwrap with <code>.value</code> or postfix <code>!</code>.</p>
+          <pre><code class="js-code">int? maybe = null;
+if (maybe != null) {
+    printf("%d\n", maybe.value);
+}
+int x = maybe!;</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="types">
+          <div class="card-top"><span class="card-tag">Types</span></div>
+          <h3>Arrays, slices &amp; bounds checks</h3>
+          <p>Arrays are <code>T[N]</code>; slices are <code>T[]</code> (<code>{ length, ptr }</code>). <code>a[i..j]</code> slices; bounds checks are on by default.</p>
+          <pre><code class="js-code">int[5] arr;
+int[] s = arr[0..3];
+printf("length = %d\n", s.length);
+
+int v = s[0];   // bounds checked</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="types">
+          <div class="card-top"><span class="card-tag">Types</span></div>
+          <h3>Core types &amp; casts</h3>
+          <p><code>pointer</code> (<code>void*</code>), <code>string</code> (<code>const char*</code>), <code>null</code>, <code>auto</code>, <code>bool</code>, and compound literals. C-style casts are rejected in favor of <code>cast(T)</code> or <code>cast&lt;T&gt;</code>.</p>
+          <pre><code class="js-code">string s = "hello";
+auto n = 7;
+int q = cast(int)3.9;
+int k = cast<int>(3.9);
+Point p = cast(struct Point){10, 20};</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="methods">
+          <div class="card-top"><span class="card-tag">Methods</span></div>
+          <h3>Methods, classes &amp; colon calls</h3>
+          <p>Methods take the struct pointer as <code>this</code>. Call with <code>.</code> or <code>-&gt;</code>, or <code>obj:method(...)</code>. Out-of-line <code>Class::method</code>, fn-pointer field UFCS, and operators are supported.</p>
+          <pre><code class="js-code">class Point { int x; int y; int sum(); };
+int Point::sum() { return this->x + this->y; }
+r:scale(2);          // colon method call
+s:push(10);          // fnptr field UFCS
+Vector v3 = v1 `+ v2; // operator_plus</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="syntax">
+          <div class="card-top"><span class="card-tag">Syntax</span></div>
+          <h3>Defer, nested functions &amp; lambdas</h3>
+          <p><code>defer</code> runs at block exit including return and break. Nested functions capture earlier locals and recurse; lambdas are typed and <code>=&gt;</code> shortens one-expression functions.</p>
+          <pre><code class="js-code">defer printf("cleanup\n");
+int acc = 0;
+void add(int k) { acc = acc + k; }
+auto twice = lambda (int x) => x * 2;
+int sq(int x) => x * x;</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="syntax">
+          <div class="card-top"><span class="card-tag">Syntax</span></div>
+          <h3>Conditionals: version &amp; static if</h3>
+          <p>Compile-time conditionals with else-if chains, inside declarations, statements, and struct bodies. <code>-version=Name</code> defines a flag; <code>version = Name;</code> does it in source.</p>
+          <pre><code class="js-code">version (ccap) { /* ... */ } else { /* ... */ }
+static if (sizeof(int) == 4) { /* ... */ }
+version = my_feature;</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="syntax">
+          <div class="card-top"><span class="card-tag">Syntax</span></div>
+          <h3>Lexical niceties</h3>
+          <p>Nested <code>/+ +/</code> comments, raw strings <code>r"..."</code>, heredocs <code>q{...}</code>, kebab-case identifiers (<code>a-b</code> is <code>a_b</code>), and optional semicolons after struct and enum.</p>
+          <pre><code class="js-code">/+ outer /+ inner +/ +/
+string path = r"path\to\file";
+string doc = q{
+    Line 1
+    Line 2
+};
+int my-var = 50;</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="modules">
+          <div class="card-top"><span class="card-tag">Modules</span></div>
+          <h3>Modules, imports &amp; literate files</h3>
+          <p>No preprocessor: <code>#</code> directives are rejected. <code>import pkg.name;</code> loads <code>import/pkg/name.rc</code> once (also relative to the importing file). Literate Markdown with <code>rc</code>, <code>cap</code>, or <code>ccap</code> fences works too.</p>
+          <pre><code class="js-code">import core.stdc.stdio;
+import my.pkg.name;
+
+module app.ui;   // package = app</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="modules">
+          <div class="card-top"><span class="card-tag">Modules</span></div>
+          <h3>Linkage &amp; dynamic symbols</h3>
+          <p><code>export</code> exposes symbols, <code>asmalias</code> aliases assembly names, and undeclared PE symbols resolve from system DLLs at runtime, with a missing-symbol stub on failure.</p>
+          <pre><code class="js-code">export void process_data() { /* ... */ }
+asmalias sum = add;
+uint t = GetTickCount();   // resolved dynamically</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="tooling">
+          <div class="card-top"><span class="card-tag">Tooling</span></div>
+          <h3>CLI &amp; diagnostics</h3>
+          <p><code>ccap build</code>, <code>run</code>, and <code>compile</code> with line tracing, leak checks, JSON diagnostics, version flags, and a test runner shortcut.</p>
+          <pre><code class="js-code">$ ccap run hello.rc
+$ ccap -trace run app.rc
+$ ccap -check-leaks run app.rc
+$ ccap -version=demo_feature run app.rc
+$ ccap test</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="tooling">
+          <div class="card-top"><span class="card-tag">Tooling</span></div>
+          <h3>Small compiler, broad reach</h3>
+          <p>A TinyCC fork with C ABI and no GC or RTTI. CMake targets cover x86_64, i386, arm, and arm64; platform output covers WIN32, ELF, and MACHO, with MSVC and gcc/Ninja builds.</p>
+          <pre><code class="js-code">cmake -B build
+cmake --build build --config Release
+build/Release/ccap.exe run examples/064_ex1.rc</code></pre>
+        </article>
+      </div>
+
+      <aside class="limits reveal" aria-label="Current limits">
+        <div>
+          <h3>Partial &amp; recognized</h3>
+          <p><code>shared T*</code> emits lexical warnings; <code>atomic</code>, <code>thread_local</code>, <code>alignas</code>, and <code>alignof</code> are recognized; <code>@wasi</code> is accepted without WASM code generation; <code>-no-refine-check</code> disables runtime refinement and struct-invariant checks.</p>
+        </div>
+        <div>
+          <h3>Not implemented yet</h3>
+          <p>Full D/Phobos/GC, <code>foreach</code>, templates/CTFE, ARC, auto-deref <code>this</code>, labeled break/continue, string <code>switch</code>, <code>&gt;&gt;&gt;</code>, <code>~</code> concat, <code>.sizeof</code> / <code>.offsetof</code> / <code>.max</code>, <code>extern(C)</code> blocks, and ELF IAT-style undeclared <code>.so</code> (dlsym only).</p>
+        </div>
+      </aside>
+    </section>
+
+    <section class="section container" id="capsular">
+      <div class="section-head reveal">
+        <p class="section-tag">Deep dive 01</p>
+        <h2>Encapsulation you can point at.</h2>
+        <p>Capsular programming makes capabilities explicit. Functions declare sockets, packages declare layers, and the compiler rejects any call that breaks the boundary.</p>
+      </div>
+
+      <div class="capsular-demo split" data-scenario="allowed">
+        <div class="diagram-card reveal">
+          <svg class="layer-diagram" viewBox="0 0 460 360" role="img" aria-label="Layer diagram: package app with ui depending on db and util, plus leaf functions callable everywhere">
+            <defs>
+              <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#8fd3ff"></path>
+              </marker>
+              <marker id="arrow-deny" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+                <path d="M 0 0 L 10 5 L 0 10 z" fill="#ff8fb3"></path>
+              </marker>
+            </defs>
+            <rect x="10" y="10" width="440" height="340" rx="20" fill="rgba(8,16,32,0.55)" stroke="rgba(143,211,255,0.14)"></rect>
+            <text x="28" y="40" class="pkg-label">package app</text>
+            <rect x="150" y="62" width="160" height="62" rx="14" class="node-box node-ui"></rect>
+            <text x="170" y="88" class="node-label">ui</text>
+            <text x="170" y="106" class="node-meta">layer ui: db, util;</text>
+            <path d="M 200 124 C 180 148, 140 152, 120 180" class="flow-line flow-allowed" marker-end="url(#arrow)"></path>
+            <path d="M 260 124 C 280 148, 320 152, 340 180" class="flow-line flow-allowed" marker-end="url(#arrow)"></path>
+            <rect x="46" y="186" width="150" height="62" rx="14" class="node-box node-db"></rect>
+            <text x="66" y="212" class="node-label">db</text>
+            <text x="66" y="230" class="node-meta">capsule query[log]</text>
+            <rect x="264" y="186" width="150" height="62" rx="14" class="node-box node-util"></rect>
+            <text x="284" y="212" class="node-label">util</text>
+            <text x="284" y="230" class="node-meta">library helpers</text>
+            <rect x="86" y="284" width="288" height="42" rx="12" class="leaf-box"></rect>
+            <text x="230" y="310" text-anchor="middle" class="leaf-label">leaf functions &middot; callable from everywhere</text>
+          </svg>
+          <div class="diagram-status ok" id="diagram-status">Allowed &middot; ui lists db in its layer dependencies</div>
+          <ul class="rule-list">
+            <li><strong>Leaf:</strong> no socket block, callable by name anywhere.</li>
+            <li><strong>Capsule:</strong> has a socket block; callable via its layer or as a parameter.</li>
+            <li><strong>Socket wiring:</strong> <code>callee[sock1, sock2](args)</code>.</li>
+            <li><strong>Hard errors:</strong> <code>Capsule Violation</code>, socket count mismatch, sockets on a leaf.</li>
+          </ul>
+        </div>
+
+        <div class="scenario-card reveal">
+          <div class="scenario-tabs" role="tablist" aria-label="Capsular scenarios">
+            <button class="scenario-tab is-active" type="button" role="tab" aria-selected="true" data-scenario-tab="allowed">Layer dependency</button>
+            <button class="scenario-tab" type="button" role="tab" aria-selected="false" data-scenario-tab="socket">Socket wiring</button>
+            <button class="scenario-tab" type="button" role="tab" aria-selected="false" data-scenario-tab="violation">Violation</button>
+          </div>
+
+          <div class="scenario-panel is-active" role="tabpanel" data-scenario-panel="allowed">
+            <div class="code-head">
+              <span class="code-file">app/ui.rc</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre><code class="js-code">// app/ui.rc  (package app)
+module app.ui;
+layer ui: db;
+
+import app.db;
+
+fn ui_log(int v) { }
+
+fn render(int x) -> int {
+    // ui lists db, so the capsule call is allowed
+    return query[ui_log](x);
+}</code></pre>
+            <div class="scenario-result ok">Allowed &middot; same package, ui depends on db.</div>
+          </div>
+
+          <div class="scenario-panel" role="tabpanel" data-scenario-panel="socket" hidden>
+            <div class="code-head">
+              <span class="code-file">app/sockets.rc</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre><code class="js-code">fn outer[log: fn(int), inner: fn(fn(int), int) -> int](int x) -> int {
+    // inner is a socket parameter, so it may call log
+    return inner[log](x);
+}
+
+fn inner_impl[log: fn(int)](int x) -> int {
+    log(x);
+    return x + 10;
+}
+
+// wire both capabilities at the call site:
+outer[my_log, inner_impl](1);</code></pre>
+            <div class="scenario-result ok">Allowed &middot; socket parameters can be forwarded through capsules.</div>
+          </div>
+
+          <div class="scenario-panel" role="tabpanel" data-scenario-panel="violation" hidden>
+            <div class="code-head">
+              <span class="code-file">app/ui2.rc</span>
+              <button class="copy-btn" type="button" data-copy>Copy</button>
+            </div>
+            <pre><code class="js-code">// app/ui2.rc  (package app)
+module app.ui2;
+layer ui2;              // no dependency on db
+
+import app.db;
+
+fn ui2_log(int v) { }
+
+fn render(int x) -> int {
+    return query[ui2_log](x);
+}</code></pre>
+            <div class="scenario-result fail">Capsule Violation &middot; Function 'render' called 'query' which is not in its socket list. Available sockets: [log]</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section container" id="safety">
+      <div class="section-head reveal">
+        <p class="section-tag">Deep dive 02</p>
+        <h2>Values that defend themselves.</h2>
+        <p>Refinement types, struct invariants, and contracts share one runtime check engine. Layout never changes: the ABI is always the base type.</p>
+      </div>
+
+      <div class="lab-grid">
+        <div class="code-card reveal">
+          <div class="code-head">
+            <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="code-file">safety.rc</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="js-code">refined int Pos where (this > 0);
+
+struct Range {
+    int lo;
+    int hi;
+    invariant (this.lo <= this.hi);
+};
+
+int add10(int x)
+in {
+    assert(x > 0, "x must be positive");
+}
+out (result) {
+    assert(result >= 10);
+}
+{
+    return x + 10;
+}
+
+int main() {
+    Pos p = 3;
+    Range r = { 1, 4 };
+    printf("p=%d range=%d..%d add=%d\n",
+           cast(int)p, r.lo, r.hi, add10(5));
+    return 0;
+}</code></pre>
+        </div>
+
+        <div class="lab-side">
+          <div class="lab-card reveal">
+            <div class="lab-head">
+              <h3>Runtime check lab</h3>
+              <span class="lab-badge">Illustrative</span>
+            </div>
+            <p class="lab-caption">Given <code>refined int Pos where (this &gt; 0)</code>, try assigning a value to <code>Pos</code>:</p>
+            <label class="sr-only" for="pos-value">Value for Pos</label>
+            <div class="lab-input-row">
+              <input id="pos-value" type="number" value="7" step="1" inputmode="numeric">
+              <button id="check-pos" class="btn btn-primary btn-sm" type="button">Run check</button>
+            </div>
+            <div class="lab-output ok" id="pos-output" role="status" aria-live="polite">Pos(7): check passed &mdash; this &gt; 0</div>
+            <p class="lab-note">Real checks run on init, assignment, casts, parameters, and container or pointer stores. <code>-no-refine-check</code> disables runtime refinement and struct-invariant checks.</p>
+          </div>
+
+          <div class="safety-facts reveal">
+            <div class="fact"><strong>Erased ABI</strong><span><code>Pos</code> has the layout of <code>int</code>; <code>Range</code> is still two ints.</span></div>
+            <div class="fact"><strong>Checks everywhere</strong><span>Field stores, whole-object assignment, parameter passing, returns, casts, arrays, slices, and pointer stores.</span></div>
+            <div class="fact"><strong>Contracts</strong><span><code>in</code> / <code>out (result)</code>, block or <code>=&gt;</code> bodies; void out checks run on fall-through; <code>return</code> is rejected inside contracts.</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section container" id="syntax">
+      <div class="section-head reveal">
+        <p class="section-tag">Code gallery</p>
+        <h2>Small programs, full power.</h2>
+        <p>Four complete programs from the tutorial. Every example on this page is ordinary <code>.rc</code> source built with <code>ccap</code>.</p>
+      </div>
+
+      <div class="code-gallery reveal">
+        <div class="gallery-tabs" role="tablist" aria-label="Code examples">
+          <button class="gallery-tab is-active" type="button" role="tab" aria-selected="true" data-gallery-tab="capsule">Capsular</button>
+          <button class="gallery-tab" type="button" role="tab" aria-selected="false" data-gallery-tab="safety">Refined &amp; contracts</button>
+          <button class="gallery-tab" type="button" role="tab" aria-selected="false" data-gallery-tab="methods">Methods</button>
+          <button class="gallery-tab" type="button" role="tab" aria-selected="false" data-gallery-tab="conditionals">Conditionals</button>
+        </div>
+
+        <div class="gallery-panel is-active" role="tabpanel" data-gallery-panel="capsule">
+          <div class="code-head">
+            <span class="code-file">capsule.rc</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="js-code">module tutorial.capsular;
+layer app;
+
+import core.stdc.stdio;
+
+fn my_log(int v) { printf("log %d\n", v); }
+fn dbl(int v) -> int => v * 2;
+
+fn compute[log: fn(int), op: fn(int) -> int](int x) -> int {
+    log(x);
+    return op(x);
+}
+
+@capsule
+@export
+fn main() -> int {
+    let n: int = compute[my_log, dbl](5);
+    let ratio: int = cast<int>(2.9);
+    printf("n=%d ratio=%d\n", n, ratio);
+    return 0;
+}</code></pre>
+          <div class="gallery-output">Output: <code>log 5</code> then <code>n=10 ratio=2</code></div>
+        </div>
+
+        <div class="gallery-panel" role="tabpanel" data-gallery-panel="safety" hidden>
+          <div class="code-head">
+            <span class="code-file">safety.rc</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="js-code">import core.stdc.stdio;
+
+refined int Pos where (this > 0);
+
+struct Range {
+    int lo;
+    int hi;
+    invariant (this.lo <= this.hi);
+};
+
+int add10(int x)
+in {
+    assert(x > 0, "x must be positive");
+}
+out (result) {
+    assert(result >= 10);
+}
+{
+    return x + 10;
+}
+
+int main() {
+    Pos p = 3;
+    Range r = { 1, 4 };
+    printf("p=%d range=%d..%d add=%d\n",
+           cast(int)p, r.lo, r.hi, add10(5));
+    return 0;
+}</code></pre>
+          <div class="gallery-output">Output: <code>p=3 range=1..4 add=15</code></div>
+        </div>
+
+        <div class="gallery-panel" role="tabpanel" data-gallery-panel="methods" hidden>
+          <div class="code-head">
+            <span class="code-file">methods.rc</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="js-code">import core.stdc.stdio;
+
+class Point {
+    int x;
+    int y;
+    int sum();
+    void move_by(int dx, int dy);
+};
+
+int Point::sum() {
+    return this->x + this->y;
+}
+
+void Point::move_by(int dx, int dy) {
+    this->x += dx;
+    this->y += dy;
+}
+
+int main() {
+    Point p;
+    p.x = 1;
+    p.y = 2;
+    printf("sum=%d\n", p:sum());
+    p:move_by(3, 4);
+    printf("xy=%d %d\n", p.x, p.y);
+    return 0;
+}</code></pre>
+          <div class="gallery-output">Output: <code>sum=3</code> then <code>xy=4 6</code></div>
+        </div>
+
+        <div class="gallery-panel" role="tabpanel" data-gallery-panel="conditionals" hidden>
+          <div class="code-head">
+            <span class="code-file">conditionals.rc</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="js-code">import core.stdc.stdio;
+
+version = demo_feature;
+
+version (demo_feature) {
+    const int FEATURE = 1;
+} else {
+    const int FEATURE = 0;
+}
+
+static if (sizeof(int) == 4) {
+    const int INT4 = 1;
+} else {
+    const int INT4 = 0;
+}
+
+int main() {
+    version (ccap) {
+        printf("ccap on\n");
+    }
+    printf("FEATURE=%d INT4=%d\n", FEATURE, INT4);
+    return 0;
+}</code></pre>
+          <div class="gallery-output">Output: <code>ccap on</code> then <code>FEATURE=1 INT4=1</code></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section container" id="tooling">
+      <div class="section-head reveal">
+        <p class="section-tag">Tooling &amp; quick start</p>
+        <h2>From source to running binary in three commands.</h2>
+        <p>Ĉ builds with CMake using gcc/Ninja or MSVC. The CLI stays close to C while adding tracing, leak checks, version flags, and structured diagnostics.</p>
+      </div>
+
+      <div class="tooling-grid">
+        <div class="terminal-card reveal">
+          <div class="terminal-bar">
+            <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
+            <span class="code-file">terminal</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="terminal-code"><span class="prompt">$</span> ccap version
+Ĉ (c cap) version 1.0
+<span class="prompt">$</span> ccap run hello.rc
+hello from c cap
+<span class="prompt">$</span> ccap -trace run app.rc
+<span class="prompt">$</span> ccap -check-leaks run app.rc
+<span class="prompt">$</span> ccap -json-errors build app.rc
+<span class="prompt">$</span> ccap -version=demo_feature run app.rc
+<span class="prompt">$</span> ccap -no-refine-check run app.rc
+<span class="prompt">$</span> ccap test</code></pre>
+          <div class="flag-row">
+            <span><code>-trace</code></span>
+            <span><code>-check-leaks</code></span>
+            <span><code>-json-errors</code></span>
+            <span><code>-version=Name</code></span>
+            <span><code>-no-refine-check</code></span>
+            <span><code>ccap test</code></span>
+          </div>
+        </div>
+
+        <div class="quickstart-card reveal">
+          <div class="code-head">
+            <span class="code-file">quick start</span>
+            <button class="copy-btn" type="button" data-copy>Copy</button>
+          </div>
+          <pre><code class="terminal-code">git clone https://github.com/xyzzyapps/c-cap.git
+cd c-cap
+cmake -B build
+cmake --build build --config Release
+build/Release/ccap.exe run examples/064_ex1.rc</code></pre>
+          <p class="quickstart-note">With a gcc/Ninja build the binary lands at <code>build/ccap.exe</code>. CMake options select <code>x86_64</code>, <code>i386</code>, <code>arm64</code>, or <code>arm</code> and <code>WIN32</code>, <code>ELF</code>, or <code>MACHO</code>.</p>
+          <div class="doc-links">
+            <a class="doc-link" href="https://github.com/xyzzyapps/c-cap/blob/master/README.md" target="_blank" rel="noopener">
+              <span>README</span><strong>Overview &amp; build</strong>
+            </a>
+            <a class="doc-link" href="https://github.com/xyzzyapps/c-cap/blob/master/doc/SPEC.md" target="_blank" rel="noopener">
+              <span>SPEC.md</span><strong>Language specification</strong>
+            </a>
+            <a class="doc-link" href="https://github.com/xyzzyapps/c-cap/blob/master/doc/TUTORIAL.md" target="_blank" rel="noopener">
+              <span>TUTORIAL.md</span><strong>Learn in Y minutes</strong>
+            </a>
+            <a class="doc-link" href="https://github.com/xyzzyapps/c-cap/blob/master/doc/c_cap_grammar.ebnf" target="_blank" rel="noopener">
+              <span>Grammar</span><strong>EBNF reference</strong>
+            </a>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div class="footer-brand">
+        <img src="logo.svg" width="44" height="44" alt="">
+        <div>
+          <strong>Ĉ &mdash; c cap</strong>
+          <span>Experimental extension to C for capsular programming.</span>
+        </div>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <a href="#overview">Overview</a>
+        <a href="#features">Features</a>
+        <a href="https://github.com/xyzzyapps/c-cap" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/xyzzyapps/c-cap/blob/master/doc/SPEC.md" target="_blank" rel="noopener">Spec</a>
+      </nav>
+    </div>
+    <div class="container footer-note">
+      <span>Ĉ is an experimental language project. C ABI, no GC, no preprocessor.</span>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
