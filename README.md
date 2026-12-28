@@ -1,6 +1,6 @@
 # Ĉ — c cap
 
-**Ĉ** is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Ĉ is implemented as a TinyCC fork that compiles the `.rc` dialect (`.c` stays C).
+**Ĉ** is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types, contracts, move-linearity, and `defer` cleanup. Dialect files have no preprocessor (`#` directives are rejected); modules are imported with `import pkg.name;`. This encapsulation model is called **capsular programming**. Ĉ is implemented as a TinyCC fork that compiles the `.rc` dialect (`.c` stays C).
 
 **Start here:** [doc/TUTORIAL.md](doc/TUTORIAL.md)
 
