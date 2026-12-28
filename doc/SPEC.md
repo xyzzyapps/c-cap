@@ -1,10 +1,10 @@
 # DMM Language Specification
 
 **Version:** 1.0  
-**Tests:** `python scripts/run_ported_tests.py` (`000`–`106`)  
+**Tests:** `python scripts/run_ported_tests.py` (`000`–`120`)  
 **Kept alongside this spec:** [TUTORIAL.md](TUTORIAL.md), [dmm_grammar.ebnf](dmm_grammar.ebnf), [CodingStyle](CodingStyle)
 
-This is the language spec and feature audit. Dialect syntax is gated on `.dmm` / `.rfc`; `.c` stays C.
+This is the language spec and feature audit. Dialect syntax is gated on `.rc`; `.c` stays C.
 
 ---
 
@@ -12,15 +12,14 @@ This is the language spec and feature audit. Dialect syntax is gated on `.dmm` /
 
 | Input | Mode |
 |-------|------|
-| `*.rfc` | Canonical dialect (`is_d_lang`) |
-| `*.dmm` | Same dialect |
-| `*.md`, `*.rfc.md`, `*.dmm.md` | Literate: fenced `rfc` / `dmm` / `betterc` / `d` |
+| `*.rc` | Dialect (`is_d_lang`) |
+| `*.md`, `*.rc.md` | Literate: fenced `rc` / `dmm` / `betterc` / `d` |
 | `*.c` | Strict C (dialect keywords are identifiers) |
 | `*.d` | Not D source |
 
-`#` preprocessor directives are a compile error in dialect files. Use `import pkg.name;` → `import/pkg/name.dmm` (idempotent).
+`#` preprocessor directives are a compile error in dialect files. Use `import pkg.name;` → `import/pkg/name.rc` (idempotent); imports are also resolved relative to the importing file's directory.
 
-Vs standard D: no `version` / `static if`; no `.d` activation; array init uses `{ }` not `[ ]`; pointer members use `->` not auto-deref `.`; `sizeof(x)` not `x.sizeof`; no `extern(C)` blocks (C ABI is default).
+Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ }` not `[ ]`; pointer members use `->` not auto-deref `.`; `sizeof(x)` not `x.sizeof`; no `extern(C)` blocks (C ABI is default).
 
 ---
 
@@ -70,6 +69,9 @@ Vs standard D: no `version` / `static if`; no `.d` activation; array init uses `
 | `class` | **Works** | synonym for `struct`; `092` |
 | `refined T Name where (pred)` | **Works** | `089`, `090` |
 | `invariant (pred)` in `struct` | **Works** | checked on field store / assign / param / return; `100`, `101` |
+| `let name: T = init;` / `let name = init;` | **Works** | `107`, `113` |
+| `cast<T>(x)` | **Works** | in addition to `cast(T)x`; `107` |
+| `fn(params) -> ret` function-pointer type | **Works** | `107`, `108` |
 | VLAs `T[n]` with runtime `n` | **Banned** | use slices or `alloca` |
 
 ### Control flow & functions
@@ -83,8 +85,9 @@ Vs standard D: no `version` / `static if`; no `.d` activation; array init uses `
 | Typed `lambda (T x) => …` | **Works** | `075_test_lambda` |
 | Enum switch exhaustiveness | **Works** | `076` |
 | Optional `;` after `struct`/`enum` `}` | **Works** | `060` |
-| `version (X)` / `static if (expr)` | **Works** | no scope; `094`, `095` |
-| `in` / `out (result)` contracts | **Works** | `102`–`104` |
+| `version (X)` / `static if (expr)` | **Works** | no scope; struct members; else-if chains; `094`, `095`, `114` |
+| `in` / `out (result)` contracts | **Works** | `102`–`104`, `115`, `116`, `120` |
+| CapsuleC `fn` / sockets / layers | **Works** | `107`–`113` (section 6) |
 
 ### Methods & operators
 
@@ -157,7 +160,7 @@ Colon-call vs labels / `?:` / `case 1:`: only when the receiver is a struct or p
 
 | Topic | Standard D | dmm |
 |-------|------------|-----|
-| Extension | `.d` | `.dmm` / `.rfc` |
+| Extension | `.d` | `.rc` |
 | Pointer members | `p.x` auto-deref | `p->x` |
 | Array literals | `[1,2,3]` | `{1,2,3}` |
 | Methods `this` | instance, `this.field` | `Struct*`, `this->field` |
@@ -206,14 +209,60 @@ Identity is a meta `Sym` on `type.ref` (no VT bit — `VT_STRUCT_MASK` occupies 
 
 Non-goals: SMT, `forall`, refinement polymorphism, ABI changes.
 
+Known limits: invariants are not re-checked for field writes through pointers or `this->` in methods (they are caught at the next boundary check: return, pass, copy, cast); file-scope refined/invariant initializers are not checked at compile time; `move` on struct values is not supported.
+
 ---
 
-## 6. Architecture
+## 6. CapsuleC
+
+CapsuleC features are available in `.rc` dialect files:
+
+- `fn` declarations: `[static] [inline] [extern] fn name[sockets](params) -> ret { ... }`,
+  prototype `;`, shorthand `=> expr;`; omitted return type is `void`.
+- Socket blocks: `[log: fn(int), calc: fn(int, int) -> int]` become leading
+  function-pointer parameters. A function with a socket block is a capsule; a
+  function without one is a leaf.
+- `fn(params) -> ret` function-pointer type syntax (nestable).
+- Socket-wired calls: `callee[sock1, sock2](args)` (also through function-pointer
+  values). The socket count must match a known capsule's socket count (hard error).
+- `let name: Type = init;` / `let name = init;` (defaults to `int`), also in
+  `for` initialisers.
+- `cast<T>(expr)` in addition to `cast(T)expr`.
+- Decorators before a declaration: `@export` (export attribute), `@capsule`
+  (marker, accepted), `@wasi("module", "name")` (accepted; no wasm codegen),
+  `@import("name")` inlines `lib/name.rc` (searched in the source dir, cwd,
+  `$DMMROOT`, include paths; deduplicated).
+- `module a.b.c;` sets the package to the first component (`a`).
+- Layers: `layer ui;` or `layer ui: db, util;` declares the file's layer and the
+  layers it may call (same package; direct dependencies only). A file without a
+  layer declaration has no layer.
+
+Capsular constraint:
+
+- Any function may call any **leaf** function by name.
+- Inside a capsule function, its socket parameters and function-pointer data
+  parameters are callable; a capsule function is callable by name when the
+  caller's layer is the same layer or lists the callee's layer in its `layer`
+  dependencies (same package), or when it is passed via a socket/function-pointer
+  parameter.
+- Violations are hard errors: `Capsule Violation: Function 'X' called 'Y' which
+  is not in its socket list. Available sockets: [...]` with the call site's
+  file:line.
+- Undeclared callees remain allowed (dynamic/extern symbols, CLI compatibility).
+- Known capsule calls are checked immediately (before argument type errors);
+  forward references are validated at end of translation unit.
+- Calling a leaf function with `[...]` socket syntax is an error (`takes no sockets`).
+
+Tests: `107`–`113`.
+
+---
+
+## 7. Architecture
 
 Single-pass, no IR/AST dump:
 
 ```
-.dmm → tccpp.c (next) → tccgen.c (decl/block/unary/postfix)
+.rc → tccpp.c (next) → tccgen.c (decl/block/unary/postfix)
      → targets/*/ *-gen.c → tccpe.c / tccelf.c
 ```
 
@@ -225,7 +274,7 @@ Single-pass, no IR/AST dump:
 | Parser | `tccgen.c` |
 | PE undeclared | `tccelf.c`, `tccpe.c` |
 | CLI | `tcc.c` |
-| Imports | `import/core/stdc/*.dmm` |
+| Imports | `import/core/stdc/*.rc` |
 
 `vtop` is the operand stack (`SValue`: type, register, constant/local). Backends: `targets/x86_64`, `i386`, `arm`, `arm64`.
 
@@ -239,11 +288,11 @@ Slice lexer: `parse_num` must not swallow `..` (`0..3`). Anonymous slice structs
 
 ---
 
-## 7. Tests
+## 8. Tests
 
 ```
 python scripts/run_ported_tests.py
-# 104 passed (000–106; skip 059/064/066/067 examples)
+# 118 passed (000–120; skip 059/064/066/067 examples)
 ```
 
 | Tests | Area |
@@ -254,9 +303,11 @@ python scripts/run_ported_tests.py
 | `065`, `068`–`075` | asmalias, float, anon struct, variadic, arena, assert, strings, kebab, lambda |
 | `076`–`080` | `=>` / enum switch / shared, literate, trace, leaks, nullable |
 | `081`–`088` | fnptr interface, methods, operators, nested, move |
-| `089`–`090` | refined, assign-ref (`.rfc`) |
+| `089`–`090` | refined, assign-ref |
 | `091`–`093` | colon UFCS, class/`::`, builtins |
 | `094`–`099` | `version`, `static if`, move warnings, refine failure/array, no-check switch |
 | `100`–`101` | struct invariants (pass/fail) |
 | `102`–`104` | function contracts (pass/fail in/out) |
 | `105`–`106` | refined types in structs, arrays, slices, pointers |
+| `107`–`113` | CapsuleC: syntax, sockets, layers, violations, decorators |
+| `114`–`120` | conditionals in structs, contract/assert errors, void out, no-refine invariants |

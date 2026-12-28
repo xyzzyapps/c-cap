@@ -1,0 +1,10 @@
+/* socket count mismatch on a socket-wired call */
+module test.capsulearity;
+layer app;
+
+fn f[a: fn(int), b: fn(int)](int x) -> int { return x; }
+fn g(int v) { }
+
+fn run() -> int { return f[g](1); }
+
+int main() { return run(); }

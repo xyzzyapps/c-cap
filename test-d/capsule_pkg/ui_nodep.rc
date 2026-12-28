@@ -1,0 +1,9 @@
+module capsule_pkg.ui_nodep;
+layer ui_nodep;
+import capsule_pkg.db;
+
+fn nodep_log(int v) { }
+
+fn run_bad(int x) -> int {
+    return query[nodep_log](x);
+}

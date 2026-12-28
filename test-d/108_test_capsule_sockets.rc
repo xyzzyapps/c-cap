@@ -1,0 +1,26 @@
+/* socket blocks, socket wiring, fn-pointer data params, nested sockets */
+module test.capsockets;
+layer main;
+import core.stdc.stdio;
+
+fn my_log(int v) { printf("log %d\n", v); }
+fn dbl(int v) -> int { return v * 2; }
+
+fn compute[a: fn(int), b: fn(int) -> int](int x) -> int {
+    a(x);
+    return b(x);
+}
+
+fn apply(int x, fn(int) -> int op) -> int => op(x);
+
+fn outer[log: fn(int), inner: fn(fn(int), int) -> int](int x) -> int {
+    return inner[log](x);
+}
+fn inner_impl[log: fn(int)](int x) -> int { log(x); return x + 10; }
+
+fn main() -> int {
+    printf("r=%d\n", compute[my_log, dbl](5));
+    printf("ap=%d\n", apply(6, dbl));
+    printf("out=%d\n", outer[my_log, inner_impl](1));
+    return 0;
+}

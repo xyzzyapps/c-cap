@@ -1370,18 +1370,10 @@ static inline int is_d_lang_current(TCCState *s) {
     if (!s || !s->is_d_lang) return 0;
     if (!file || !file->filename) return 0;
     int len = strlen(file->filename);
-    /* RefinedC canonical extension (.rfc) */
-    if (len >= 4 && file->filename[len - 4] == '.' &&
-        (file->filename[len - 3] == 'r' || file->filename[len - 3] == 'R') &&
-        (file->filename[len - 2] == 'f' || file->filename[len - 2] == 'F') &&
+    /* The dialect extension (.rc) */
+    if (len >= 3 && file->filename[len - 3] == '.' &&
+        (file->filename[len - 2] == 'r' || file->filename[len - 2] == 'R') &&
         (file->filename[len - 1] == 'c' || file->filename[len - 1] == 'C')) {
-        return 1;
-    }
-    /* Legacy DMM extension (.dmm) */
-    if (len >= 4 && file->filename[len - 4] == '.' && 
-        (file->filename[len - 3] == 'd' || file->filename[len - 3] == 'D') &&
-        (file->filename[len - 2] == 'm' || file->filename[len - 2] == 'M') &&
-        (file->filename[len - 1] == 'm' || file->filename[len - 1] == 'M')) {
         return 1;
     }
     /* Literate Markdown (.md) */

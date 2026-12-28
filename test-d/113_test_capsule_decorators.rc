@@ -1,0 +1,18 @@
+/* decorators: @import, @wasi, @capsule, @export; for-let */
+import core.stdc.stdio;
+@import("testlib")
+
+@wasi("wasi_unstable", "fd_write")
+fn host_write(int fd, int iov, int iovcnt, int nwritten) -> int;
+
+@capsule
+@export
+fn main() -> int {
+    printf("lib=%d\n", lib_add(2, 3));
+    let s: int = 0;
+    for (let i: int = 0; i < 3; i = i + 1) {
+        s = s + i;
+    }
+    printf("s=%d\n", s);
+    return 0;
+}

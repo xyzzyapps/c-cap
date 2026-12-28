@@ -1,26 +1,33 @@
 # TODO
 
-## Approved work
+## Completed (current batch)
 
-- [x] 3. `version` / `static if` support (tests 094, 095; `-version=Name`)
-- [x] 4. Negative-test support (.expect-exit / .expect-stderr-contains; tests 097-099)
-- [x] 7. Refined array elements: `.rfc` now gets dialect array/slice syntax
-  (array-of-refined and element checks covered by test 098)
-- [x] 8. Predicate helper functions: predicates are parenthesized on replay,
-  which avoids the bare-call codegen bug
-- [x] 3b. `-no-refine-check` switch to disable runtime checks (test 099)
+- [x] Single dialect extension `.rc` (replaces `.dmm` and `.rfc`); literate `.md` kept
+- [x] Audit fixes 1-8:
+  - version / static if inside struct bodies
+  - else static if / else version chains
+  - return inside a contract block -> compile error
+  - out contract on void function falling off the end
+  - contract on inline function -> error
+  - -no-refine-check disables struct invariants
+  - assert message must be a string
+  - top-level assert in dialect -> error
+- [x] CapsuleC syntax: `fn` decls (`[static|inline|extern] fn name[sockets](...) -> ret`,
+  prototypes, `=>`), socket blocks, `fn(...) -> ret` types, socket calls
+  `callee[sock1, sock2](args)`, `let`, `cast<T>(x)`, decorators
+  (`@export`, `@capsule`, `@wasi`, `@import("lib")`)
+- [x] Capsular constraint validation with `Capsule Violation` errors; socket-count
+  hard errors; immediate check for known capsules; deferred check for forward refs
+- [x] Layers: `layer ui;` / `layer ui: db, util;`; package from `module` first segment
+- [x] Source-relative import fallback
+- [x] Tests 107-120; runner passes `-I test-d`
 
-## Refinement follow-ups
+## Known limitations (documented in doc/SPEC.md)
 
-- [x] 1. Panic diagnostics: file, line and refined type name
-- [x] 9. Struct invariants (`invariant` members; checked on field stores,
-  assignment, params, returns and casts; tests 100, 101)
-- [x] 10. Function contracts (`in` / `out (result)` blocks; tests 102-104)
-  - also fixed runtime `assert` (it was silently discarded before)
-
-## Questions / deferred
-
-- [ ] Item 9 labeled break/continue: user does not care now
-- [ ] Item 4 Zig-like generics: declined for now
-- [ ] Preprocessor-free goal: macros still expand in dialect files (`__LINE__`, `-DX`).
-  Would need to disable macro expansion in dialect mode and add builtin replacements.
+- File-scope refined/invariant initializers are not checked at compile time.
+- Struct invariants are not rechecked on pointer / `this->` field writes until
+  the next boundary check (return, pass, copy, cast).
+- `move` on struct values is not supported.
+- `@wasi` is parsed and accepted; no wasm attributes are emitted.
+- CapsuleC exotic types (`_BitInt`, `_Decimal*`, `_Complex`, `_Imaginary`,
+  `constexpr`) are not supported.

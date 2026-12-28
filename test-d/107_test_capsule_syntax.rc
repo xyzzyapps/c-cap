@@ -1,0 +1,18 @@
+/* CapsuleC syntax in .rc: fn, ->, =>, let, cast<T>, fn ptr type */
+import core.stdc.stdio;
+
+fn add(int a, int b) -> int => a + b;
+
+fn twice(int x) -> int { return x * 2; }
+
+@capsule
+@export
+fn main() -> int {
+    let n: int = add(3, 4);
+    let pi: float = 3.9;
+    let k: int = cast<int>(pi);
+    fn(int) -> int f = twice;
+    let r: int = f(n);
+    printf("n=%d k=%d r=%d\n", n, k, r);
+    return 0;
+}

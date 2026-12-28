@@ -1,0 +1,11 @@
+/* out contract of a void function runs when the body falls off the end */
+import core.stdc.stdio;
+
+int g;
+void f() out { g = 1; } { }
+
+int main() {
+    f();
+    printf("%d\n", g);
+    return 0;
+}

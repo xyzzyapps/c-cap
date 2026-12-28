@@ -1,0 +1,7 @@
+module capsule_pkg.db;
+layer db;
+
+fn query[log: fn(int)](int x) -> int {
+    log(x);
+    return x * 10;
+}

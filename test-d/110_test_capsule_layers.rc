@@ -1,0 +1,8 @@
+/* layers: a layer may call capsules of the layers it depends on */
+import core.stdc.stdio;
+import capsule_pkg.ui;
+
+int main() {
+    printf("r=%d\n", run(4));
+    return 0;
+}

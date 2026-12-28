@@ -826,6 +826,7 @@ static int type_qualifiers(CType *type);
 static void parse_btype_qualify(CType *type, int qualifiers);
 static int is_compatible_types(CType *type1, CType *type2);
 static int parse_btype(CType *type, AttributeDef *ad, int ignore_label);
+static int post_type(CType *type, AttributeDef *ad, int storage, int td);
 static CType *type_decl(CType *type, AttributeDef *ad, int *v, int td);
 static void parse_expr_type(CType *type);
 static void init_putv(init_params *p, CType *type, unsigned long c);
@@ -870,6 +871,7 @@ static void do_Ignore_assert(void);
 static void do_runtime_assert(void);
 static void replay_out_contract(int has_value);
 static void replay_contract(TokenString *ts);
+static void capsule_validate_calls(void);
 static void push_struct_field_lvalue(SValue *struct_lvalue, Sym *field);
 
 
@@ -1137,6 +1139,7 @@ ST_FUNC int tccgen_compile(TCCState *s1)
     next();
     decl(VT_CONST);
     gen_inline_functions(s1);
+    capsule_validate_calls();
     check_vstack();
     /* end of translation unit info */
 #if TCC_EH_FRAME
@@ -2083,7 +2086,7 @@ static void struct_invariant_check(CType *stype)
 {
     StructInvariant *si;
 
-    if (refined_check_active || !struct_has_invariant(stype))
+    if (refined_check_active || !struct_has_invariant(stype) || !tcc_state->do_refine_check)
         return;
     si = find_struct_invariant(stype->ref);
     if (!si || !si->pred || !si->pred->str)
@@ -6327,6 +6330,135 @@ static int push_nested_capture(int t)
 }
 
 /* enum/struct/union declaration. u is VT_ENUM/VT_STRUCT/VT_UNION */
+/* ---- version / static if inside struct bodies ---- */
+typedef struct DmmCondReplay {
+    TokenString *ts;
+    int after_tok;
+    CValue after_tokc;
+} DmmCondReplay;
+static DmmCondReplay dmm_cond_replays[16];
+static int dmm_cond_replays_n;
+static void dmm_skip_else_chain(void);
+
+/* Evaluate a version(...) / static if(...) header at tok==TOK_VERSION/TOK_STATIC.
+   Returns 1/0 for the condition, -1 for 'version = Name;', -2 if not a conditional. */
+static int dmm_struct_try_eval_cond(void)
+{
+    int val, r;
+    const char *name;
+
+    if (tok == TOK_VERSION) {
+        next();
+        if (tok == '=') {
+            next();
+            if (tok < TOK_UIDENT)
+                expect("version identifier");
+            dmm_version_set(tcc_state, get_tok_str(tok, NULL), 1);
+            next();
+            skip(';');
+            return -1;
+        }
+        skip('(');
+        if (tok < TOK_UIDENT)
+            expect("version identifier");
+        name = get_tok_str(tok, NULL);
+        r = dmm_version_check(tcc_state, name);
+        if (r < 0)
+            tcc_error("version identifier '%s' is not defined", name);
+        next();
+        skip(')');
+        return r;
+    }
+    /* tok == TOK_STATIC */
+    next();
+    if (tok != TOK_IF) {
+        unget_tok(TOK_STATIC);
+        return -2;
+    }
+    next();
+    skip('(');
+    val = expr_const();
+    skip(')');
+    return val;
+}
+
+/* Handle a conditional at struct-member position.
+   Returns 1 if a branch was pushed for replay, 2 if fully handled/skipped,
+   0 if this is not a conditional (e.g. 'static int x;'). */
+static int dmm_struct_cond(void)
+{
+    int take = dmm_struct_try_eval_cond();
+    if (take == -2)
+        return 0;
+    if (take == -1)
+        return 2;
+    for (;;) {
+        if (take) {
+            TokenString *ts = tok_str_alloc();
+            if (tok == '{') {
+                int level = 0;
+                next();
+                while (1) {
+                    if (level == 0 && tok == '}')
+                        break;
+                    if (tok == TOK_EOF)
+                        tcc_error("unexpected end of file in conditional");
+                    tok_str_add_tok(ts);
+                    if (tok == '{')
+                        level++;
+                    else if (tok == '}')
+                        level--;
+                    next();
+                }
+                next(); /* consume '}' */
+            } else {
+                int level = 0;
+                while (1) {
+                    int t = tok;
+                    if (level == 0 && (t == ';' || t == '}' || t == TOK_EOF))
+                        break;
+                    tok_str_add_tok(ts);
+                    next();
+                    if (t == '{' || t == '(' || t == '[')
+                        level++;
+                    else if (t == '}' || t == ')' || t == ']')
+                        level--;
+                }
+                if (tok == ';') {
+                    tok_str_add(ts, ';');
+                    next();
+                }
+            }
+            tok_str_add(ts, TOK_EOF);
+            if (dmm_cond_replays_n >= (int)(sizeof(dmm_cond_replays) / sizeof(dmm_cond_replays[0])))
+                tcc_error("too many nested conditionals");
+            dmm_cond_replays[dmm_cond_replays_n].ts = ts;
+            dmm_cond_replays[dmm_cond_replays_n].after_tok = tok;
+            dmm_cond_replays[dmm_cond_replays_n].after_tokc = tokc;
+            dmm_cond_replays_n++;
+            begin_macro(ts, 0);
+            next();
+            return 1;
+        }
+        /* skip this branch */
+        skip_or_save_block(NULL);
+        if (tok == ';')
+            next();
+        if (tok != TOK_ELSE)
+            return 2;
+        next();
+        if (tok == TOK_VERSION || tok == TOK_STATIC) {
+            take = dmm_struct_try_eval_cond();
+            if (take == -2)
+                take = 1; /* 'static' that is not 'static if' */
+            else if (take == -1)
+                return 2;
+            continue;
+        }
+        take = 1;
+    }
+}
+
 static void struct_decl(CType *type, int u)
 {
     int v, c, size, align, flexible;
@@ -6487,9 +6619,29 @@ do_decl:
 
 
         } else {
+            int cond_base = dmm_cond_replays_n;
             c = 0;
             flexible = 0;
-            while (tok != '}') {
+            for (;;) {
+                if (dmm_cond_replays_n > cond_base && tok == TOK_EOF) {
+                    dmm_cond_replays_n--;
+                    end_macro();
+                    tok = dmm_cond_replays[dmm_cond_replays_n].after_tok;
+                    tokc = dmm_cond_replays[dmm_cond_replays_n].after_tokc;
+                    tok_str_free(dmm_cond_replays[dmm_cond_replays_n].ts);
+                    if (tok == TOK_ELSE) {
+                        next();
+                        dmm_skip_else_chain();
+                    }
+                    continue;
+                }
+                if (tok == '}')
+                    break;
+                if (is_d_lang_current(tcc_state) && (tok == TOK_VERSION || tok == TOK_STATIC)) {
+                    int crc = dmm_struct_cond();
+                    if (crc == 1 || crc == 2)
+                        continue;
+                }
                 if (is_d_lang_current(tcc_state) && tok == TOK_INVARIANT) {
                     TokenString *ipred = tok_str_alloc();
                     StructInvariant *si;
@@ -6887,6 +7039,62 @@ static int parse_btype(CType *type, AttributeDef *ad, int ignore_label)
         case TOK_UNION:
             struct_decl(&type1, VT_UNION);
             goto basic_type2;
+        case TOK_FN:
+            if (is_d_lang_current(tcc_state)) {
+                TokenString *pts;
+                CType ret;
+                AttributeDef rad;
+                CValue stc;
+                int depth;
+                next(); /* skip fn */
+                if (tok != '(')
+                    tcc_error("expected '(' after 'fn'");
+                pts = tok_str_alloc();
+                tok_str_add(pts, '(');
+                depth = 0;
+                next();
+                while (1) {
+                    if (tok == TOK_EOF)
+                        tcc_error("unexpected end of file in function type");
+                    if (depth == 0 && tok == ')')
+                        break;
+                    tok_str_add_tok(pts);
+                    if (tok == '(')
+                        depth++;
+                    else if (tok == ')')
+                        depth--;
+                    next();
+                }
+                tok_str_add(pts, ')');
+                tok_str_add(pts, TOK_EOF);
+                next(); /* skip ')' */
+                memset(&rad, 0, sizeof rad);
+                ret.t = VT_VOID;
+                ret.ref = NULL;
+                if (tok == TOK_ARROW) {
+                    next();
+                    if (!parse_btype(&ret, &rad, 0))
+                        tcc_error("expected return type after '->'");
+                    type_decl(&ret, &rad, &n, TYPE_ABSTRACT);
+                }
+                st = tok;
+                stc = tokc;
+                begin_macro(pts, 0);
+                next(); /* '(' */
+                post_type(&ret, &rad, 0, TYPE_ABSTRACT);
+                end_macro();
+                tok = st;
+                tokc = stc;
+                tok_str_free(pts);
+                mk_pointer(&ret);
+                type->t = ret.t;
+                type->ref = ret.ref;
+                t = ret.t;
+                typespec_found = 1;
+                st = bt = -2;
+                break;
+            }
+            goto the_end;
 
             /* type modifiers */
         case TOK__Atomic:
@@ -7865,6 +8073,753 @@ static CType make_slice_type(CType *element_type) {
     return type;
 }
 
+/* ------------------------------------------------------------------------- */
+/* CapsuleC support: fn syntax, socket blocks, socket-call syntax, layers and
+   the capsular constraint.  Active in dialect (.rc) files only. */
+
+typedef struct DmmFileMeta {
+    char *filename;
+    char *package;
+    char *layer;
+    struct DmmFileMeta *next;
+} DmmFileMeta;
+static DmmFileMeta *dmm_file_metas;
+
+typedef struct DmmLayerDep {
+    char *layer;
+    char *dep;
+    DmmFileMeta *file;
+    struct DmmLayerDep *next;
+} DmmLayerDep;
+static DmmLayerDep *dmm_layer_deps;
+
+typedef struct CapsuleFn {
+    int name_tok;
+    int socket_count;
+    int sockets[32];
+    char *file;
+    struct CapsuleFn *next;
+} CapsuleFn;
+static CapsuleFn *capsule_fns;
+
+typedef struct DmmPendingCall {
+    int caller_tok;
+    int callee_tok;
+    int line;
+    int socket_args;
+    int allowed_by_socket;
+    char *file;
+    struct DmmPendingCall *next;
+} DmmPendingCall;
+static DmmPendingCall *dmm_pending_calls;
+
+typedef struct CapsuleCtx {
+    int active;
+    int fn_tok;
+    int n_allowed;
+    int allowed[64];
+} CapsuleCtx;
+static CapsuleCtx capsule_ctx;
+
+static int dmm_pending_socket_count;
+static int dmm_pending_socket_toks[32];
+static int dmm_pending_export;
+static TokenString *dmm_sock_args[16];
+static int dmm_sock_args_n;
+
+static DmmFileMeta *dmm_file_meta_get(const char *fn, int create)
+{
+    DmmFileMeta *m;
+    if (!fn)
+        fn = "?";
+    for (m = dmm_file_metas; m; m = m->next)
+        if (!strcmp(m->filename, fn))
+            return m;
+    if (!create)
+        return NULL;
+    m = tcc_mallocz(sizeof *m);
+    m->filename = tcc_strdup(fn);
+    m->next = dmm_file_metas;
+    dmm_file_metas = m;
+    return m;
+}
+
+/* module a.b.c -> package "a" */
+static void dmm_set_file_package(const char *modname)
+{
+    DmmFileMeta *m = dmm_file_meta_get(file ? file->filename : "?", 1);
+    char pkg[256];
+    size_t n = strcspn(modname, ".");
+    if (n > sizeof(pkg) - 1)
+        n = sizeof(pkg) - 1;
+    memcpy(pkg, modname, n);
+    pkg[n] = 0;
+    tcc_free(m->package);
+    m->package = tcc_strdup(pkg);
+}
+
+static void dmm_set_file_layer(const char *layer)
+{
+    DmmFileMeta *m = dmm_file_meta_get(file ? file->filename : "?", 1);
+    tcc_free(m->layer);
+    m->layer = tcc_strdup(layer);
+}
+
+static void dmm_add_layer_dep(const char *layer, const char *dep)
+{
+    DmmLayerDep *d = tcc_mallocz(sizeof *d);
+    d->layer = tcc_strdup(layer);
+    d->dep = tcc_strdup(dep);
+    d->file = dmm_file_meta_get(file ? file->filename : "?", 1);
+    d->next = dmm_layer_deps;
+    dmm_layer_deps = d;
+}
+
+static CapsuleFn *capsule_fn_find(int tok)
+{
+    CapsuleFn *f;
+    for (f = capsule_fns; f; f = f->next)
+        if (f->name_tok == tok)
+            return f;
+    return NULL;
+}
+
+static int capsule_take_pending_sockets(int *out)
+{
+    int n = dmm_pending_socket_count, i;
+    if (n > 32)
+        n = 32;
+    for (i = 0; i < n; i++)
+        out[i] = dmm_pending_socket_toks[i];
+    dmm_pending_socket_count = 0;
+    return n;
+}
+
+static void capsule_register_fn(int name_tok, int socket_count, const int *sock_toks)
+{
+    CapsuleFn *f = capsule_fn_find(name_tok);
+    if (!f) {
+        f = tcc_mallocz(sizeof *f);
+        f->name_tok = name_tok;
+        f->file = tcc_strdup(file ? file->filename : "?");
+        f->next = capsule_fns;
+        capsule_fns = f;
+    }
+    if (socket_count > f->socket_count)
+        f->socket_count = socket_count;
+    if (socket_count > 0) {
+        int n = socket_count > 32 ? 32 : socket_count, i;
+        for (i = 0; i < n; i++)
+            f->sockets[i] = sock_toks[i];
+    }
+}
+
+static void capsule_register_current_fn(int name_tok)
+{
+    int toks[32];
+    int n = capsule_take_pending_sockets(toks);
+    capsule_register_fn(name_tok, n, toks);
+}
+
+static int dmm_type_is_fnptr(CType *t)
+{
+    if (!t)
+        return 0;
+    if ((t->t & VT_BTYPE) == VT_FUNC)
+        return 1;
+    if ((t->t & (VT_BTYPE | VT_ARRAY)) == VT_PTR && t->ref
+        && (t->ref->type.t & VT_BTYPE) == VT_FUNC)
+        return 1;
+    return 0;
+}
+
+static void capsule_begin_fn(Sym *sym, CapsuleCtx *saved)
+{
+    CapsuleFn *f;
+    Sym *sa;
+    *saved = capsule_ctx;
+    memset(&capsule_ctx, 0, sizeof capsule_ctx);
+    if (!is_d_lang_current(tcc_state) || !sym || !sym->type.ref)
+        return;
+    capsule_ctx.active = 1;
+    capsule_ctx.fn_tok = sym->v;
+    f = capsule_fn_find(sym->v);
+    if (f) {
+        int i;
+        for (i = 0; i < f->socket_count && i < 32 && capsule_ctx.n_allowed < 64; i++)
+            capsule_ctx.allowed[capsule_ctx.n_allowed++] = f->sockets[i];
+    }
+    for (sa = sym->type.ref->next; sa; sa = sa->next) {
+        int nm = sa->v & ~SYM_FIELD;
+        if (nm >= TOK_UIDENT && dmm_type_is_fnptr(&sa->type)
+            && capsule_ctx.n_allowed < 64)
+            capsule_ctx.allowed[capsule_ctx.n_allowed++] = nm;
+    }
+}
+
+static void capsule_end_fn(CapsuleCtx *saved)
+{
+    capsule_ctx = *saved;
+}
+
+static void capsule_record_call(int callee_tok, int line, int socket_args)
+{
+    DmmPendingCall *c;
+    int i, allowed = 0;
+    if (!is_d_lang_current(tcc_state) || !capsule_ctx.active || !callee_tok)
+        return;
+    for (i = 0; i < capsule_ctx.n_allowed; i++)
+        if (capsule_ctx.allowed[i] == callee_tok) {
+            allowed = 1;
+            break;
+        }
+    c = tcc_mallocz(sizeof *c);
+    c->caller_tok = capsule_ctx.fn_tok;
+    c->callee_tok = callee_tok;
+    c->line = line;
+    c->socket_args = socket_args;
+    c->allowed_by_socket = allowed;
+    c->file = tcc_strdup(file ? file->filename : "?");
+    c->next = dmm_pending_calls;
+    dmm_pending_calls = c;
+}
+
+static int dmm_layer_allowed(DmmFileMeta *caller, DmmFileMeta *callee)
+{
+    DmmLayerDep *d;
+    if (!caller || !callee)
+        return 0;
+    if (!caller->package || !callee->package || !caller->layer || !callee->layer)
+        return 0;
+    if (strcmp(caller->package, callee->package) != 0)
+        return 0;
+    if (strcmp(caller->layer, callee->layer) == 0)
+        return 1;
+    for (d = dmm_layer_deps; d; d = d->next) {
+        if (d->file && d->file->package
+            && !strcmp(d->file->package, caller->package)
+            && !strcmp(d->layer, caller->layer)
+            && !strcmp(d->dep, callee->layer))
+            return 1;
+    }
+    return 0;
+}
+
+static void capsule_error_at(DmmPendingCall *c, const char *fmt, ...)
+{
+    char buf[1024];
+    char saved_name[1024];
+    int saved_line;
+    va_list ap;
+
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+    if (file) {
+        pstrcpy(saved_name, sizeof saved_name, file->filename);
+        saved_line = file->line_num;
+        pstrcpy(file->filename, sizeof file->filename, c->file ? c->file : "?");
+        tcc_error("%i:%s", c->line, buf);
+        pstrcpy(file->filename, sizeof file->filename, saved_name);
+        file->line_num = saved_line;
+    } else {
+        tcc_error("%s", buf);
+    }
+}
+
+static void capsule_format_avail(CapsuleFn *cf, char *avail, int sz)
+{
+    int j, k = 0;
+    avail[0] = 0;
+    for (j = 0; cf && j < cf->socket_count && j < 32; j++) {
+        const char *sn = get_tok_str(cf->sockets[j], NULL);
+        int sl;
+        if (!sn)
+            continue;
+        if (k && k < sz - 1)
+            avail[k++] = ',';
+        sl = (int)strlen(sn);
+        if (k + sl >= sz - 1)
+            sl = sz - 1 - k;
+        memcpy(avail + k, sn, sl);
+        k += sl;
+        avail[k] = 0;
+    }
+}
+
+static void capsule_violation_error(int caller_tok, int callee_tok, int line, CapsuleFn *cf)
+{
+    char avail[256];
+    capsule_format_avail(cf, avail, sizeof avail);
+    tcc_error("%i:Capsule Violation: Function '%s' called '%s' which is not in its socket list. Available sockets: [%s]",
+              line, get_tok_str(caller_tok, NULL), get_tok_str(callee_tok, NULL), avail);
+}
+
+/* Called at a direct call site when the callee is already a known capsule.
+   Reports the Capsule Violation before any argument-conversion errors. */
+static void capsule_check_call_now(int callee_tok, int line, int socket_args)
+{
+    CapsuleFn *cf;
+    int allowed = 0, i;
+    if (!is_d_lang_current(tcc_state) || !capsule_ctx.active || !callee_tok)
+        return;
+    cf = capsule_fn_find(callee_tok);
+    if (!cf)
+        return;
+    for (i = 0; i < capsule_ctx.n_allowed; i++)
+        if (capsule_ctx.allowed[i] == callee_tok) {
+            allowed = 1;
+            break;
+        }
+    if (allowed)
+        return;
+    if (cf->socket_count == 0) {
+        if (socket_args > 0)
+            tcc_error("function '%s' takes no sockets",
+                      get_tok_str(callee_tok, NULL));
+        return;
+    }
+    {
+        DmmFileMeta *cm = dmm_file_meta_get(file ? file->filename : "?", 0);
+        DmmFileMeta *em = dmm_file_meta_get(cf->file, 0);
+        if (!dmm_layer_allowed(cm, em))
+            capsule_violation_error(capsule_ctx.fn_tok, callee_tok, line, cf);
+    }
+    if (socket_args > 0 && socket_args != cf->socket_count)
+        tcc_error("socket count mismatch: '%s' expects %d socket(s), got %d",
+                  get_tok_str(callee_tok, NULL), cf->socket_count, socket_args);
+}
+
+static void capsule_validate_calls(void)
+{
+    DmmPendingCall *c;
+    for (c = dmm_pending_calls; c; c = c->next) {
+        CapsuleFn *cf;
+        if (c->allowed_by_socket)
+            continue;
+        cf = capsule_fn_find(c->callee_tok);
+        if (!cf)
+            continue; /* undeclared callee: dynamic/extern; keep CLI-compatible */
+        if (cf->socket_count == 0) {
+            if (c->socket_args > 0)
+                capsule_error_at(c, "function '%s' takes no sockets",
+                                 get_tok_str(c->callee_tok, NULL));
+            continue;
+        }
+        /* capsule function: check layer/socket permissions and arity */
+        {
+            DmmFileMeta *cm = dmm_file_meta_get(c->file, 0);
+            DmmFileMeta *em = dmm_file_meta_get(cf->file, 0);
+            if (!dmm_layer_allowed(cm, em)) {
+                char avail[256];
+                capsule_format_avail(cf, avail, sizeof avail);
+                capsule_error_at(c, "Capsule Violation: Function '%s' called '%s' which is not in its socket list. Available sockets: [%s]",
+                                 get_tok_str(c->caller_tok, NULL),
+                                 get_tok_str(c->callee_tok, NULL), avail);
+                return;
+            }
+            if (c->socket_args > 0 && c->socket_args != cf->socket_count) {
+                capsule_error_at(c, "socket count mismatch: '%s' expects %d socket(s), got %d",
+                                 get_tok_str(c->callee_tok, NULL),
+                                 cf->socket_count, c->socket_args);
+                return;
+            }
+        }
+    }
+}
+
+/* Parse socket-call arguments: at tok == '['; leaves tok at '('.
+   Fills dmm_sock_args[0..dmm_sock_args_n-1]. */
+static void dmm_parse_sock_args(void)
+{
+    int depth = 0;
+    TokenString *cur = tok_str_alloc();
+    next(); /* skip '[' */
+    dmm_sock_args_n = 0;
+    for (;;) {
+        if (tok == TOK_EOF)
+            tcc_error("unexpected end of file in socket arguments");
+        if (depth == 0 && tok == ']')
+            break;
+        if (depth == 0 && tok == ',') {
+            tok_str_add(cur, TOK_EOF);
+            if (dmm_sock_args_n >= (int)(sizeof(dmm_sock_args) / sizeof(dmm_sock_args[0])))
+                tcc_error("too many socket arguments");
+            dmm_sock_args[dmm_sock_args_n++] = cur;
+            cur = tok_str_alloc();
+            next();
+            continue;
+        }
+        tok_str_add_tok(cur);
+        if (tok == '(' || tok == '[' || tok == '{')
+            depth++;
+        else if (tok == ')' || tok == ']' || tok == '}')
+            depth--;
+        next();
+    }
+    tok_str_add(cur, TOK_EOF);
+    if (dmm_sock_args_n >= (int)(sizeof(dmm_sock_args) / sizeof(dmm_sock_args[0])))
+        tcc_error("too many socket arguments");
+    dmm_sock_args[dmm_sock_args_n++] = cur;
+    next(); /* skip ']' */
+    if (tok != '(')
+        tcc_error("expected '(' after socket arguments");
+}
+
+/* skip a balanced parenthesized group; tok is '(' on entry */
+static void dmm_skip_balanced_parens(void)
+{
+    int depth = 0;
+    do {
+        if (tok == '(')
+            depth++;
+        else if (tok == ')')
+            depth--;
+        next();
+    } while (depth > 0 && tok != TOK_EOF);
+}
+
+/* Inline @import("name") -> lib/name.rc. Returns 1 if imported. */
+static int dmm_do_lib_import(const char *name, int l)
+{
+    char path[1024];
+    char key[300];
+    int i, fd = -1;
+
+    snprintf(key, sizeof key, "lib:%s", name);
+    for (i = 0; i < tcc_state->nb_loaded_modules; i++)
+        if (!strcmp(tcc_state->loaded_modules[i], key))
+            return 1;
+    dynarray_add(&tcc_state->loaded_modules, &tcc_state->nb_loaded_modules, tcc_strdup(key));
+
+    /* 1: <dir of current file>/lib/name.rc */
+    if (file && file->filename) {
+        const char *fn = file->filename;
+        const char *slash = strrchr(fn, '/');
+        const char *bslash = strrchr(fn, '\\');
+        if (!slash || (bslash && bslash > slash))
+            slash = bslash;
+        if (slash) {
+            int dlen = (int)(slash - fn);
+            snprintf(path, sizeof path, "%.*s/lib/%s.rc", dlen, fn, name);
+        } else {
+            snprintf(path, sizeof path, "lib/%s.rc", name);
+        }
+        fd = open(path, O_RDONLY | O_BINARY);
+    }
+    if (fd < 0) {
+        snprintf(path, sizeof path, "lib/%s.rc", name);
+        fd = open(path, O_RDONLY | O_BINARY);
+    }
+    if (fd < 0) {
+        char *dmmroot = getenv("DMMROOT");
+        if (dmmroot) {
+            snprintf(path, sizeof path, "%s/lib/%s.rc", dmmroot, name);
+            fd = open(path, O_RDONLY | O_BINARY);
+        }
+    }
+    if (fd < 0) {
+        for (i = 0; i < tcc_state->nb_include_paths; i++) {
+            snprintf(path, sizeof path, "%s/lib/%s.rc", tcc_state->include_paths[i], name);
+            fd = open(path, O_RDONLY | O_BINARY);
+            if (fd >= 0)
+                break;
+            snprintf(path, sizeof path, "%s/%s.rc", tcc_state->include_paths[i], name);
+            fd = open(path, O_RDONLY | O_BINARY);
+            if (fd >= 0)
+                break;
+        }
+    }
+    if (fd < 0)
+        tcc_error("@import module '%s' not found", name);
+    close(fd);
+
+    if (tcc_open(tcc_state, path) < 0)
+        tcc_error("failed to open @import file '%s'", path);
+    if (tcc_state->include_stack_ptr >= tcc_state->include_stack + INCLUDE_STACK_SIZE)
+        tcc_error("import recursion too deep");
+    *tcc_state->include_stack_ptr++ = file->prev;
+    next();
+    decl(l);
+    return 1;
+}
+
+/* Parse decorators (@export, @capsule, @wasi(...), @import("x")) at decl level.
+   Returns 1 if an @import was handled (caller returns 0). */
+static int dmm_parse_decorators(int l)
+{
+    int need_export = 0;
+    while (tok == '@') {
+        const char *dname;
+        next();
+        if (tok < TOK_IDENT)
+            expect("decorator name");
+        dname = get_tok_str(tok, NULL);
+        next();
+        if (!strcmp(dname, "import")) {
+            char namebuf[256];
+            skip('(');
+            if (tok != TOK_STR)
+                tcc_error("@import expects a string literal");
+            {
+                int sl = tokc.str.size;
+                if (sl > (int)sizeof(namebuf) - 1)
+                    sl = sizeof(namebuf) - 1;
+                memcpy(namebuf, tokc.str.data, sl);
+                namebuf[sl] = 0;
+            }
+            next();
+            if (tok != ')')
+                expect(")");
+            return dmm_do_lib_import(namebuf, l);
+        } else if (!strcmp(dname, "export")) {
+            need_export = 1;
+        }
+        /* @capsule / @wasi(...) / unknown: accepted; skip optional args */
+        if (tok == '(')
+            dmm_skip_balanced_parens();
+    }
+    if (need_export)
+        dmm_pending_export = 1;
+    return 0;
+}
+
+/* Try to parse CapsuleC fn declaration: [static|inline|extern] fn name[sockets](params) -> ret ... */
+static int dmm_try_parse_fn_decl(int l)
+{
+    int mods[8], nmods = 0, i;
+    int name_tok, n_sockets = 0;
+    int socket_toks[32];
+    TokenString *param_ts, *ret_ts, *ts;
+
+    if (!is_d_lang_current(tcc_state))
+        return 0;
+    while (nmods < 8) {
+        if (tok == TOK_STATIC || tok == TOK_INLINE1 || tok == TOK_INLINE2
+            || tok == TOK_INLINE3 || tok == TOK_EXTERN) {
+            mods[nmods++] = tok;
+            next();
+            continue;
+        }
+        break;
+    }
+    if (tok != TOK_FN) {
+        for (i = nmods - 1; i >= 0; i--)
+            unget_tok(mods[i]);
+        return 0;
+    }
+    if (dmm_pending_export && nmods < 8) {
+        mods[nmods++] = TOK_EXPORT;
+        dmm_pending_export = 0;
+    }
+    next(); /* skip fn */
+    if (tok < TOK_UIDENT) {
+        /* not a function declaration: e.g. a variable of type fn(...) -> ... */
+        unget_tok(TOK_FN);
+        for (i = nmods - 1; i >= 0; i--)
+            unget_tok(mods[i]);
+        return 0;
+    }
+    name_tok = tok;
+    next();
+
+    param_ts = tok_str_alloc();
+    if (tok == '[') {
+        next();
+        if (tok != ']') {
+            for (;;) {
+                int stok, depth = 0;
+                if (tok < TOK_UIDENT)
+                    expect("socket name");
+                stok = tok;
+                if (n_sockets >= 32)
+                    tcc_error("too many socket parameters");
+                socket_toks[n_sockets++] = stok;
+                next();
+                skip(':');
+                while (tok != TOK_EOF) {
+                    if (depth == 0 && (tok == ',' || tok == ']'))
+                        break;
+                    tok_str_add_tok(param_ts);
+                    if (tok == '(' || tok == '[')
+                        depth++;
+                    else if (tok == ')' || tok == ']')
+                        depth--;
+                    next();
+                }
+                tok_str_add(param_ts, stok);
+                if (tok == ',') {
+                    tok_str_add(param_ts, ',');
+                    next();
+                    continue;
+                }
+                break;
+            }
+        }
+        skip(']');
+    }
+    if (tok == '(') {
+        int depth = 0;
+        next(); /* skip '(' */
+        if (!(depth == 0 && tok == ')')) {
+            if (n_sockets > 0)
+                tok_str_add(param_ts, ',');
+            while (1) {
+                if (depth == 0 && tok == ')')
+                    break;
+                if (tok == TOK_EOF)
+                    tcc_error("unexpected end of file in parameter list");
+                tok_str_add_tok(param_ts);
+                if (tok == '(' || tok == '[')
+                    depth++;
+                else if (tok == ')' || tok == ']')
+                    depth--;
+                next();
+            }
+        }
+        next(); /* skip ')' */
+    }
+
+    ret_ts = tok_str_alloc();
+    if (tok == TOK_ARROW) {
+        next();
+        {
+            int depth = 0;
+            while (tok != TOK_EOF) {
+                if (depth == 0 && (tok == '{' || tok == ';' || tok == TOK_DARROW))
+                    break;
+                tok_str_add_tok(ret_ts);
+                if (tok == '(' || tok == '[')
+                    depth++;
+                else if (tok == ')' || tok == ']')
+                    depth--;
+                next();
+            }
+        }
+    } else {
+        tok_str_add(ret_ts, TOK_VOID);
+    }
+
+    ts = tok_str_alloc();
+    for (i = 0; i < nmods; i++)
+        tok_str_add(ts, mods[i]);
+    for (i = 0; i < ret_ts->len; i++)
+        tok_str_add(ts, ret_ts->str[i]);
+    tok_str_add(ts, name_tok);
+    tok_str_add(ts, '(');
+    for (i = 0; i < param_ts->len; i++)
+        tok_str_add(ts, param_ts->str[i]);
+    tok_str_add(ts, ')');
+
+    if (tok == '{') {
+        int depth = 0;
+        while (1) {
+            if (tok == TOK_EOF)
+                tcc_error("unexpected end of file in function body");
+            tok_str_add_tok(ts);
+            if (tok == '{')
+                depth++;
+            else if (tok == '}') {
+                depth--;
+                if (depth == 0)
+                    break;
+            }
+            next();
+        }
+        /* tok is the closing '}' and the input cursor is right after it */
+    } else if (tok == ';') {
+        tok_str_add(ts, ';');
+    } else if (tok == TOK_DARROW) {
+        int depth = 0;
+        while (1) {
+            if (tok == TOK_EOF)
+                tcc_error("unexpected end of file in function body");
+            tok_str_add_tok(ts);
+            if (tok == '(' || tok == '[' || tok == '{')
+                depth++;
+            else if (tok == ')' || tok == ']' || tok == '}')
+                depth--;
+            if (tok == ';' && depth == 0)
+                break;
+            next();
+        }
+    } else {
+        tcc_error("expected function body or ';'");
+    }
+    tok_str_add(ts, TOK_EOF);
+
+    dmm_pending_socket_count = n_sockets;
+    for (i = 0; i < n_sockets; i++)
+        dmm_pending_socket_toks[i] = socket_toks[i];
+
+    begin_macro(ts, 0);
+    next();
+    decl(l);
+    end_macro();
+    next(); /* advance the real input past the declaration */
+    tok_str_free(ts);
+    tok_str_free(param_ts);
+    tok_str_free(ret_ts);
+    dmm_pending_socket_count = 0;
+    return 1;
+}
+
+/* let name: Type = init;  /  let name = init;  -> replayed as a normal declaration */
+static int dmm_parse_let_decl(int l)
+{
+    TokenString *ts;
+    int name_tok, rv;
+
+    next(); /* skip let */
+    if (tok < TOK_UIDENT)
+        expect("identifier");
+    name_tok = tok;
+    next();
+    ts = tok_str_alloc();
+    if (tok == ':') {
+        int depth = 0;
+        next();
+        while (tok != TOK_EOF) {
+            if (depth == 0 && (tok == '=' || tok == ';'))
+                break;
+            tok_str_add_tok(ts);
+            if (tok == '(' || tok == '[')
+                depth++;
+            else if (tok == ')' || tok == ']')
+                depth--;
+            next();
+        }
+    } else {
+        tok_str_add(ts, TOK_INT);
+    }
+    tok_str_add(ts, name_tok);
+    {
+        int depth = 0;
+        while (tok != TOK_EOF) {
+            int t = tok;
+            tok_str_add_tok(ts);
+            if (t == '(' || t == '[' || t == '{')
+                depth++;
+            else if (t == ')' || t == ']' || t == '}')
+                depth--;
+            if (t == ';' && depth == 0)
+                break;
+            next();
+        }
+    }
+    tok_str_add(ts, TOK_EOF);
+    begin_macro(ts, 0);
+    next();
+    rv = decl(l);
+    end_macro();
+    if (l == VT_JMP)
+        tok = ';'; /* decl(VT_JMP) leaves the separator for the for-loop */
+    else
+        next(); /* advance the real input past the declaration */
+    tok_str_free(ts);
+    return rv;
+}
+
 ST_FUNC void unary(void)
 {
     int n, t, align, size, r;
@@ -7978,6 +8933,25 @@ ST_FUNC void unary(void)
         break;
     case TOK_CAST:
         next();
+        if (is_d_lang_current(tcc_state) && tok == TOK_LT) {
+            next();
+            if (!parse_btype(&type, &ad, 0))
+                tcc_error("expected type inside cast<...>");
+            type_decl(&type, &ad, &n, TYPE_ABSTRACT);
+            skip(TOK_GT);
+            skip('(');
+            gexpr();
+            skip(')');
+            if (is_refined_type(&type)) {
+                CType base = refined_base_type(&type);
+                gen_cast(&base);
+                vtop->type = type;
+                refined_check_value(&type);
+            } else {
+                gen_cast(&type);
+            }
+            break;
+        }
         skip('(');
         if (!parse_btype(&type, &ad, 0)) {
             tcc_error("expected type inside cast(...)");
@@ -8970,6 +9944,17 @@ special_math_val:
             break;
         } else if (tok == '[') {
             if (is_d_lang_current(tcc_state)) {
+                {
+                    int bt = vtop->type.t & VT_BTYPE;
+                    int is_fn = (bt == VT_FUNC)
+                        || (bt == VT_PTR && !(vtop->type.t & VT_ARRAY) && vtop->type.ref
+                            && (pointed_type(&vtop->type)->t & VT_BTYPE) == VT_FUNC);
+                    if (is_fn) {
+                        /* socket-call syntax: callee[sock1, sock2](args) */
+                        dmm_parse_sock_args();
+                        continue;
+                    }
+                }
                 // If it is a slice struct, convert it to its pointer field first
                 if ((vtop->type.t & VT_BTYPE) == VT_STRUCT) {
                     int cumofs = 0;
@@ -9057,6 +10042,13 @@ special_math_val:
             Sym *call_fn_sym;
             int nb_args, ret_nregs, ret_align, regsize, variadic;
             TokenString *p, *p2;
+            int capsule_callee_tok = 0;
+            int capsule_line = file ? file->line_num : 0;
+            int capsule_sock_args = dmm_sock_args_n;
+            if ((vtop->type.t & VT_BTYPE) == VT_FUNC && vtop->sym)
+                capsule_callee_tok = vtop->sym->v;
+            if (is_d_lang_current(tcc_state) && capsule_callee_tok && capsule_ctx.active)
+                capsule_check_call_now(capsule_callee_tok, capsule_line, capsule_sock_args);
             /* function call  */
             if ((vtop->type.t & VT_BTYPE) != VT_FUNC) {
                 /* pointer test (no array accepted) */
@@ -9164,6 +10156,28 @@ special_math_val:
                 sa = sa->next;
             }
 
+            /* CapsuleC socket-call arguments: callee[sock1, sock2](args) */
+            if (capsule_sock_args > 0) {
+                int si;
+                for (si = 0; si < capsule_sock_args; si++) {
+                    int st = tok;
+                    CValue stc = tokc;
+                    begin_macro(dmm_sock_args[si], 0);
+                    next();
+                    expr_eq();
+                    end_macro();
+                    tok = st;
+                    tokc = stc;
+                    gfunc_param_typed(s, sa);
+                    nb_args++;
+                    if (sa)
+                        sa = sa->next;
+                }
+                for (si = 0; si < capsule_sock_args; si++)
+                    tok_str_free(dmm_sock_args[si]);
+                dmm_sock_args_n = 0;
+            }
+
             p = NULL;
             if (tok != ')') {
                 r = tcc_state->reverse_funcargs;
@@ -9185,6 +10199,8 @@ special_math_val:
             }
             if (sa)
                 tcc_error("too few arguments to function");
+            if (is_d_lang_current(tcc_state) && capsule_callee_tok)
+                capsule_record_call(capsule_callee_tok, capsule_line, capsule_sock_args);
 
             if (p) { /* with reverse_funcargs */
                 for (n = 0; p; p = p2, ++n) {
@@ -10375,8 +11391,85 @@ static void dmm_cond_branch(int l, int parse)
     }
 }
 
+/* Skip a conditional branch (braced or single statement/declaration). */
+static void dmm_skip_cond_branch(void)
+{
+    skip_or_save_block(NULL);
+    if (tok == ';')
+        next();
+}
+
+/* Skip the remainder of an else chain without evaluating it. */
+static void dmm_skip_else_chain(void)
+{
+    for (;;) {
+        if (tok == TOK_VERSION) {
+            next();
+            if (tok == '(') {
+                next();
+                skip_or_save_block(NULL);
+                skip(')');
+            } else {
+                /* version = Name; */
+                while (tok != ';' && tok != TOK_EOF)
+                    next();
+                if (tok == ';')
+                    next();
+                return;
+            }
+        } else if (tok == TOK_STATIC) {
+            next();
+            if (tok == TOK_IF) {
+                next();
+                skip('(');
+                skip_or_save_block(NULL);
+                skip(')');
+            } else {
+                unget_tok(TOK_STATIC);
+                dmm_skip_cond_branch();
+                if (tok == TOK_ELSE) { next(); continue; }
+                return;
+            }
+        } else {
+            dmm_skip_cond_branch();
+            if (tok == TOK_ELSE) { next(); continue; }
+            return;
+        }
+        dmm_skip_cond_branch();
+        if (tok == TOK_ELSE) { next(); continue; }
+        return;
+    }
+}
+
+static int dmm_parse_version(int l);
+static int dmm_parse_static_if(int l);
+
+/* tok is the first token after 'else': parse it if take, otherwise skip the chain. */
+static void dmm_parse_else_tail(int l, int take)
+{
+    if (!take) {
+        dmm_skip_else_chain();
+        return;
+    }
+    if (tok == TOK_VERSION) {
+        dmm_parse_version(l);
+        return;
+    }
+    if (tok == TOK_STATIC) {
+        next();
+        if (tok == TOK_IF) {
+            dmm_parse_static_if(l);
+            return;
+        }
+        unget_tok(TOK_STATIC);
+        dmm_cond_branch(l, 1);
+        return;
+    }
+    dmm_cond_branch(l, 1);
+}
+
 /* tok is TOK_VERSION. */
-static void dmm_parse_version(int l)
+static int dmm_parse_version(int l)
 {
     int val, r;
     const char *name;
@@ -10389,7 +11482,7 @@ static void dmm_parse_version(int l)
         dmm_version_set(tcc_state, get_tok_str(tok, NULL), 1);
         next();
         skip(';');
-        return;
+        return 0;
     }
     skip('(');
     if (tok < TOK_UIDENT)
@@ -10404,12 +11497,13 @@ static void dmm_parse_version(int l)
     dmm_cond_branch(l, val);
     if (tok == TOK_ELSE) {
         next();
-        dmm_cond_branch(l, !val);
+        dmm_parse_else_tail(l, !val);
     }
+    return val;
 }
 
 /* 'static' was consumed; tok is TOK_IF. */
-static void dmm_parse_static_if(int l)
+static int dmm_parse_static_if(int l)
 {
     int val;
 
@@ -10420,8 +11514,9 @@ static void dmm_parse_static_if(int l)
     dmm_cond_branch(l, val);
     if (tok == TOK_ELSE) {
         next();
-        dmm_cond_branch(l, !val);
+        dmm_parse_else_tail(l, !val);
     }
+    return val;
 }
 
 static void block(int flags)
@@ -10594,6 +11689,8 @@ again:
 
     } else if (t == TOK_RETURN) {
         int line_num = file->line_num;
+        if (in_out_contract)
+            tcc_error("'return' is not allowed inside a contract");
         if (tcc_state->trace_yaml && !nocode_wanted) {
             g_trace_var_count = 0;
         }
@@ -12185,12 +13282,14 @@ static void gen_function(Sym *sym)
     TokenString *saved_contract_in = current_contract_in;
     TokenString *saved_contract_out = current_contract_out;
     int saved_contract_result = current_contract_result_tok;
+    CapsuleCtx saved_capsule_ctx;
 
     cur_scope = root_scope = &f;
     moved_reset();
     nocode_wanted = 0;
     current_function_sym = sym;
     func_local_base = local_stack;
+    capsule_begin_fn(sym, &saved_capsule_ctx);
 
     current_contract_in = pending_contract_in;
     current_contract_out = pending_contract_out;
@@ -12274,6 +13373,9 @@ static void gen_function(Sym *sym)
         }
     } else {
         block(0);
+        /* out contract also runs when a void function falls off the end */
+        if ((func_vt.t & VT_BTYPE) == VT_VOID && current_contract_out)
+            replay_out_contract(0);
     }
     gsym(rsym);
     nocode_wanted = 0;
@@ -12352,6 +13454,7 @@ static void gen_function(Sym *sym)
     current_contract_in = saved_contract_in;
     current_contract_out = saved_contract_out;
     current_contract_result_tok = saved_contract_result;
+    capsule_end_fn(&saved_capsule_ctx);
 
     check_vstack();
 
@@ -12457,6 +13560,8 @@ static void do_runtime_assert(void)
     if (tok == ',') {
         next();
         expr_eq();    /* message is only evaluated on failure */
+        if ((vtop->type.t & VT_BTYPE) != VT_PTR)
+            tcc_error("assert message must be a string");
     } else {
         vpushi(0);
     }
@@ -12551,6 +13656,45 @@ static int decl(int l)
 
     while (1) {
         if (is_d_lang_current(tcc_state)) {
+            if (tok == '@') {
+                if (dmm_parse_decorators(l))
+                    return 0;
+                continue;
+            }
+            if (tok == TOK_FN || tok == TOK_STATIC || tok == TOK_INLINE1
+                || tok == TOK_INLINE2 || tok == TOK_INLINE3 || tok == TOK_EXTERN) {
+                if (dmm_try_parse_fn_decl(l))
+                    continue;
+            }
+            if (tok == TOK_LET) {
+                int lr = dmm_parse_let_decl(l);
+                if (l == VT_JMP)
+                    return lr;
+                continue;
+            }
+            if (tok == TOK_LAYER) {
+                char lname[256];
+                next();
+                if (tok < TOK_UIDENT)
+                    expect("layer name");
+                pstrcpy(lname, sizeof lname, get_tok_str(tok, NULL));
+                next();
+                dmm_set_file_layer(lname);
+                if (tok == ':') {
+                    next();
+                    while (tok >= TOK_UIDENT) {
+                        dmm_add_layer_dep(lname, get_tok_str(tok, NULL));
+                        next();
+                        if (tok == ',') {
+                            next();
+                            continue;
+                        }
+                        break;
+                    }
+                }
+                skip(';');
+                continue;
+            }
             if (tok == TOK_VERSION) {
                 dmm_parse_version(l);
                 continue;
@@ -12566,11 +13710,19 @@ static int decl(int l)
         }
 
         if (tok == TOK_MODULE) {
+            char modname[256];
+            modname[0] = 0;
             next();
             while (tok >= TOK_IDENT || tok == '.') {
+                if (tok == '.')
+                    pstrcat(modname, sizeof modname, ".");
+                else
+                    pstrcat(modname, sizeof modname, get_tok_str(tok, NULL));
                 next();
             }
             skip(';');
+            if (is_d_lang_current(tcc_state) && modname[0])
+                dmm_set_file_package(modname);
             continue;
         }
 
@@ -12787,7 +13939,7 @@ static int decl(int l)
                     *p_rel++ = mod_name[i];
                 }
             }
-            strcpy(p_rel, ".dmm");
+            strcpy(p_rel, ".rc");
 
             /* Look up the import file */
             fd = -1;
@@ -12820,6 +13972,23 @@ static int decl(int l)
                             close(fd);
                             break;
                         }
+                    }
+                    if (fd < 0 && file && file->filename) {
+                        /* relative to the importing source file's directory */
+                        const char *fn = file->filename;
+                        const char *slash = strrchr(fn, '/');
+                        const char *bslash = strrchr(fn, '\\');
+                        if (!slash || (bslash && bslash > slash))
+                            slash = bslash;
+                        if (slash) {
+                            int dlen = (int)(slash - fn);
+                            snprintf(full_path, sizeof(full_path), "%.*s/%s", dlen, fn, rel_path);
+                        } else {
+                            snprintf(full_path, sizeof(full_path), "%s", rel_path);
+                        }
+                        fd = open(full_path, O_RDONLY | O_BINARY);
+                        if (fd >= 0)
+                            close(fd);
                     }
                 }
             }
@@ -12858,6 +14027,8 @@ static int decl(int l)
                 if (l == VT_LOCAL && is_d_lang_current(tcc_state)) {
                     next();
                     do_runtime_assert();
+                } else if (is_d_lang_current(tcc_state)) {
+                    tcc_error("assert can only be used inside a function; use static_assert");
                 } else {
                     do_Ignore_assert();
                 }
@@ -12880,6 +14051,11 @@ static int decl(int l)
                     expect("declaration");
                 break;
             }
+        }
+
+        if (is_d_lang_current(tcc_state) && dmm_pending_export) {
+            adbase.a.dllexport = 1;
+            dmm_pending_export = 0;
         }
 
         if (tok == ';') {
@@ -13001,6 +14177,8 @@ static int decl(int l)
                 if (contract_in || contract_out) {
                     if (l != VT_CONST)
                         tcc_error("contracts are not supported on nested functions");
+                    if (tok != '{' && tok != TOK_DARROW)
+                        tcc_error("contracts require a function body");
                     pending_contract_in = contract_in;
                     pending_contract_out = contract_out;
                     pending_contract_result_tok = contract_result;
@@ -13082,6 +14260,8 @@ static int decl(int l)
 
                 /* put function symbol */
                 sym = external_sym(v, &type, 0, &ad);
+                if (is_d_lang_current(tcc_state))
+                    capsule_register_current_fn(v);
 
                 /* reject abstract declarators in function definition
                    make old-style float params double */
@@ -13099,6 +14279,8 @@ static int decl(int l)
                    the compilation unit only if they are used */
                 if (sym->type.t & VT_INLINE) {
                     struct InlineFunc *fn;
+                    if (pending_contract_in || pending_contract_out)
+                        tcc_error("contracts are not supported on inline functions");
                     fn = tcc_malloc(sizeof *fn + strlen(file->filename));
                     strcpy(fn->filename, file->filename);
                     fn->sym = sym;
@@ -13180,6 +14362,8 @@ static int decl(int l)
                         /* external variable or function */
                         type.t |= VT_EXTERN;
                         external_sym(v, &type, r, &ad);
+                        if (is_d_lang_current(tcc_state) && (type.t & VT_BTYPE) == VT_FUNC)
+                            capsule_register_current_fn(v);
                     } else {
                         if (l == VT_CONST || (type.t & VT_STATIC))
                             r |= VT_CONST;

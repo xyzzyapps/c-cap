@@ -1,0 +1,3 @@
+/* contracts are not supported on inline functions */
+inline int f(int x) in { assert(x > 0); } { return x; }
+int main() { return f(1); }

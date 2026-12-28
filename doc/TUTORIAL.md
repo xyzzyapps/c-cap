@@ -2,7 +2,7 @@
 
 D is a modern, general-purpose systems programming language. The **BetterC** subset of D disables the garbage collector, RTTI, and class-based OOP so programs link with ordinary C libraries.
 
-`dmm` compiles this dialect from **`.dmm`** (and **`.rfc`**) files. Every example below is a complete program; copy it and run `dmm run file.dmm`.
+`dmm` compiles this dialect from **`.rc`** files. Every example below is a complete program; copy it and run `dmm run file.rc`.
 
 See [SPEC.md](SPEC.md) for the language spec.
 
@@ -56,7 +56,7 @@ int main() {
 
 ## 2. Modules and imports
 
-No `#` preprocessor in `.dmm` files. `import pkg.name;` loads `import/pkg/name.dmm` once. `module name;` is accepted and ignored.
+No `#` preprocessor in `.rc` files. `import pkg.name;` loads `import/pkg/name.rc` once. `module name;` is accepted and ignored.
 
 ```d
 module my.custom.app;
@@ -521,7 +521,7 @@ int main() {
 
 ## 16. Refined types
 
-Save as **`.rfc`**. Predicates are checked at runtime; ABI is the base type.
+Save as **`.rc`**. Predicates are checked at runtime; ABI is the base type.
 
 ```d
 import core.stdc.stdio;
@@ -541,7 +541,7 @@ int main() {
 
 ## 17. Showcase
 
-Save as `tutorial.dmm` and run `dmm run tutorial.dmm`.
+Save as `tutorial.rc` and run `dmm run tutorial.rc`.
 
 ```d
 module tutorial_showcase;
@@ -606,12 +606,12 @@ int main() {
 ```powershell
 cmake -B build
 cmake --build build --config Release
-build/Release/dmm.exe run tutorial.dmm
-build/Release/dmm.exe build tutorial.dmm
+build/Release/dmm.exe run tutorial.rc
+build/Release/dmm.exe build tutorial.rc
 ```
 
 ```powershell
-dmm -trace run app.dmm
-dmm -check-leaks run app.dmm
-dmm -json-errors build app.dmm
+dmm -trace run app.rc
+dmm -check-leaks run app.rc
+dmm -json-errors build app.rc
 ```

@@ -1845,7 +1845,7 @@ ST_FUNC void preprocess(int is_bof)
     Sym *s;
 
     if (is_d_lang_current(s1)) {
-        tcc_error("C preprocessor directives are disabled in DMM source files");
+        tcc_error("C preprocessor directives are disabled in RC source files");
     }
 
 
@@ -2930,7 +2930,8 @@ maybe_newline:
                 tok == TOK_REFINED || tok == TOK_WHERE || tok == TOK_REF ||
                 tok == TOK_HAS_MEMBER || tok == TOK_IMPLEMENTS ||
                 tok == TOK_NULLPTR || tok == TOK_STRING || tok == TOK_VERSION ||
-                tok == TOK_INVARIANT) {
+                tok == TOK_INVARIANT || tok == TOK_FN || tok == TOK_LET ||
+                tok == TOK_LAYER) {
 
                 if (ts->tok_c == 0) {
                     if (tok_ident >= SYM_FIRST_ANOM) 

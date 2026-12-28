@@ -1,0 +1,2 @@
+/* assert message must be a string */
+int main() { assert(0, 5); return 0; }

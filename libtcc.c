@@ -842,10 +842,6 @@ static int is_literate_file(const char *filename)
     size_t len = strlen(filename);
     if (len >= 3 && PATHCMP(filename + len - 3, ".md") == 0)
         return 1;
-    if (len >= 7 && PATHCMP(filename + len - 7, ".dmm.md") == 0)
-        return 1;
-    if (len >= 7 && PATHCMP(filename + len - 7, ".rfc.md") == 0)
-        return 1;
     return 0;
 }
 
@@ -896,6 +892,9 @@ static void preprocess_literate_markdown(char *text)
                     is_opening = 1;
                 } else if (line_end - tag >= 7 && memcasecmp(tag, "betterc", 7) == 0 &&
                            (tag + 7 == line_end || tag[7] == ' ' || tag[7] == '\t' || tag[7] == '\r' || tag[7] == '\n')) {
+                    is_opening = 1;
+                } else if (line_end - tag >= 2 && memcasecmp(tag, "rc", 2) == 0 &&
+                           (tag + 2 == line_end || tag[2] == ' ' || tag[2] == '\t' || tag[2] == '\r' || tag[2] == '\n')) {
                     is_opening = 1;
                 } else if (line_end - tag >= 3 && memcasecmp(tag, "dmm", 3) == 0 &&
                            (tag + 3 == line_end || tag[3] == ' ' || tag[3] == '\t' || tag[3] == '\r' || tag[3] == '\n')) {
@@ -1445,8 +1444,7 @@ static int guess_filetype(const char *filename)
             else if (!PATHCMP(ext, "c")
                      || !PATHCMP(ext, "h")
                      || !PATHCMP(ext, "i")
-                     || !PATHCMP(ext, "dmm")
-                     || !PATHCMP(ext, "rfc")
+                     || !PATHCMP(ext, "rc")
                      || !PATHCMP(ext, "md"))
                 filetype = AFF_TYPE_C;
             else
@@ -1644,14 +1642,12 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
         s1->is_d_lang = 0;
         if (ext[0]) {
             ext++;
-            /* RefinedC: .rfc canonical; .dmm kept for compatibility */
-            if (!PATHCMP(ext, "rfc") || !PATHCMP(ext, "dmm") || is_literate_file(filename))
+            /* Dialect files use .rc; literate Markdown uses .md */
+            if (!PATHCMP(ext, "rc") || is_literate_file(filename))
                 s1->is_d_lang = 1;
         }
         /* also accept suffix match (handles unusual path forms) */
-        if (!s1->is_d_lang && nlen >= 4 && !PATHCMP(filename + nlen - 4, ".rfc"))
-            s1->is_d_lang = 1;
-        if (!s1->is_d_lang && nlen >= 4 && !PATHCMP(filename + nlen - 4, ".dmm"))
+        if (!s1->is_d_lang && nlen >= 3 && !PATHCMP(filename + nlen - 3, ".rc"))
             s1->is_d_lang = 1;
     }
 

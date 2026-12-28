@@ -301,3 +301,15 @@ primary_expression
 (* Cast compound literal *)
 cast_compound_literal
     = "cast" "(" type ")" "{" argument_list "}" ;
+
+(* --- CapsuleC additions (section 6 of SPEC.md) --- *)
+decorator      = "@" identifier [ "(" [ argument_list ] ")" ] ;
+fn_decl        = { decorator } [ "static" | "inline" | "extern" ] "fn" identifier
+                 [ "[" socket_list "]" ] [ "(" [ parameter_list ] ")" ] [ "->" type ]
+                 ( block_statement | "=>" expression ";" | ";" ) ;
+socket_list    = socket_param { "," socket_param } ;
+socket_param   = identifier ":" fn_type ;
+fn_type        = "fn" "(" [ type_list ] ")" [ "->" type ] ;
+socket_call    = postfix_expression "[" argument_list "]" "(" [ argument_list ] ")" ;
+let_decl       = "let" identifier [ ":" type ] [ "=" expression ] ";" ;
+layer_decl     = "layer" identifier [ ":" identifier { "," identifier } ] ";" ;

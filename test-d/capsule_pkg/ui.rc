@@ -1,0 +1,9 @@
+module capsule_pkg.ui;
+layer ui: db;
+import capsule_pkg.db;
+
+fn ui_log(int v) { }
+
+fn run(int x) -> int {
+    return query[ui_log](x);
+}

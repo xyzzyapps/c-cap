@@ -101,6 +101,9 @@
      DEF(TOK_STRING, "string")
      DEF(TOK_VERSION, "version")
      DEF(TOK_INVARIANT, "invariant")
+     DEF(TOK_FN, "fn")
+     DEF(TOK_LET, "let")
+     DEF(TOK_LAYER, "layer")
      DEF(TOK_DOT2, "..")
 
 

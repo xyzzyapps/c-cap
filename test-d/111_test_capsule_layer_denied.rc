@@ -1,0 +1,6 @@
+/* layers: calling a capsule from a layer that does not depend on it fails */
+import capsule_pkg.ui_nodep;
+
+int main() {
+    return run_bad(4);
+}

@@ -1,0 +1,8 @@
+/* -no-refine-check also disables struct invariant checks */
+struct Range { int lo; int hi; invariant (this.lo <= this.hi); };
+
+int main() {
+    Range r = {1, 2};
+    r.lo = 5;
+    return 0;
+}

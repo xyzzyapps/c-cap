@@ -1,0 +1,3 @@
+/* return is not allowed inside a contract block */
+int f(int x) in { return 5; } { return x; }
+int main() { return f(1); }

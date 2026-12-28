@@ -1,0 +1,22 @@
+/* version / static if in struct bodies and else-if chains */
+import core.stdc.stdio;
+
+version = feat_a;
+
+struct Flags {
+    version (all) { int a; }
+    version (none) { int never; } else { int b; }
+    static if (1) { int c; }
+    static if (0) { int nope; } else static if (2 > 1) { int d; }
+    int e;
+};
+
+static if (0) { const int V = 1; } else static if (1) { const int V = 2; } else { const int V = 3; }
+version (none) { const int W = 1; } else version (feat_a) { const int W = 2; }
+
+int main() {
+    Flags f;
+    f.a = 1; f.b = 2; f.c = 3; f.d = 4; f.e = 5;
+    printf("%d %d %d %d %d V=%d W=%d\n", f.a, f.b, f.c, f.d, f.e, V, W);
+    return 0;
+}

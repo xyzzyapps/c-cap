@@ -142,6 +142,20 @@ core_tests = [
     "104_test_contract_in_fail",
     "105_test_refine_containers",
     "106_test_refine_struct_fail",
+    "107_test_capsule_syntax",
+    "108_test_capsule_sockets",
+    "109_test_capsule_violation",
+    "110_test_capsule_layers",
+    "111_test_capsule_layer_denied",
+    "112_test_capsule_arity",
+    "113_test_capsule_decorators",
+    "114_test_conditionals_struct",
+    "115_test_contract_return_err",
+    "116_test_void_out_contract",
+    "117_test_no_refine_invariant",
+    "118_test_assert_msg_err",
+    "119_test_assert_toplevel_err",
+    "120_test_inline_contract_err",
 ]
 
 
@@ -160,15 +174,11 @@ def normalize_output(text):
     return '\n'.join(lines)
 
 for test in core_tests:
-    d_file = os.path.join(d_tests_dir, test + ".rfc")
+    d_file = os.path.join(d_tests_dir, test + ".rc")
     if not os.path.exists(d_file):
-        d_file = os.path.join(d_tests_dir, test + ".dmm")
-    if not os.path.exists(d_file):
-        d_file = os.path.join(d_tests_dir, test + ".dmm.md")
+        d_file = os.path.join(d_tests_dir, test + ".rc.md")
     if not os.path.exists(d_file):
         d_file = os.path.join(d_tests_dir, test + ".md")
-    if not os.path.exists(d_file):
-        d_file = os.path.join(d_tests_dir, test + ".rfc.md")
     expect_file = os.path.join(expect_dir, test + ".expect")
     
     if not os.path.exists(d_file):
@@ -185,14 +195,16 @@ for test in core_tests:
         expected = normalize_output(f.read())
         
     # Execute the test in-memory
+    cmd = [tcc_exe, "-I", d_tests_dir]
     if test == "078_runtime_tracing":
-        cmd = [tcc_exe, "-trace", "run", d_file]
+        cmd.append("-trace")
     elif test == "079_leak_detector":
-        cmd = [tcc_exe, "-check-leaks", "run", d_file]
+        cmd.append("-check-leaks")
     elif test == "099_no_refine_check":
-        cmd = [tcc_exe, "-no-refine-check", "run", d_file]
-    else:
-        cmd = [tcc_exe, "run", d_file]
+        cmd.append("-no-refine-check")
+    elif test == "117_test_no_refine_invariant":
+        cmd.append("-no-refine-check")
+    cmd += ["run", d_file]
     
     # 31_args needs special arguments
     if test == "028_args":

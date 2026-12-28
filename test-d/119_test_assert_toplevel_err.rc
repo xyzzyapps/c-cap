@@ -1,0 +1,3 @@
+/* top-level assert is not allowed in dialect files */
+assert(0);
+int main() { return 0; }

@@ -1,0 +1,7 @@
+/* capsular constraint: a leaf function may not call a capsule by name */
+fn my_log(int v) { }
+fn compute[log: fn(int)](int x) -> int { log(x); return x; }
+
+fn main() -> int {
+    return compute[my_log](3);
+}
