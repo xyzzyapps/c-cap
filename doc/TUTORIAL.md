@@ -1,8 +1,8 @@
-# Learn D BetterC in Y Minutes
+# Learn Ĉ (c cap) in Y Minutes
 
-D is a modern, general-purpose systems programming language. The **BetterC** subset of D disables the garbage collector, RTTI, and class-based OOP so programs link with ordinary C libraries.
+Ĉ ("c cap") is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types, contracts, move-linearity, and `defer`. This encapsulation model is called **capsular programming**. It is implemented as a TinyCC fork that compiles **`.rc`** dialect files (`.c` stays C); dialect files have no preprocessor.
 
-`Ĉ` ("c cap"), an experimental extension to C for capsular programming (strong encapsulation, refinement types, and contracts), compiles this dialect from **`.rc`** files. Every example below is a complete program; copy it and run `ccap run file.rc`.
+Every example below is a complete program; copy it and run `ccap run file.rc`.
 
 See [SPEC.md](SPEC.md) for the language spec.
 
@@ -26,8 +26,11 @@ See [SPEC.md](SPEC.md) for the language spec.
 14. [Linear `move`](#14-linear-move)
 15. [Lambdas](#15-lambdas)
 16. [Refined types](#16-refined-types)
-17. [Showcase](#17-showcase)
-18. [CLI](#18-cli)
+17. [Conditionals](#17-conditionals)
+18. [Contracts and invariants](#18-contracts-and-invariants)
+19. [Capsular programming](#19-capsular-programming)
+20. [Showcase](#20-showcase)
+21. [CLI](#21-cli)
 
 ---
 
@@ -35,7 +38,7 @@ See [SPEC.md](SPEC.md) for the language spec.
 
 `//`, `/* */`, and nested `/+ +/` comments.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -56,9 +59,9 @@ int main() {
 
 ## 2. Modules and imports
 
-No `#` preprocessor in `.rc` files. `import pkg.name;` loads `import/pkg/name.rc` once. `module name;` is accepted and ignored.
+No `#` preprocessor in `.rc` files. `import pkg.name;` loads `import/pkg/name.rc` once (also searched relative to the importing file). `module a.b.c;` sets the package to `a` for layer checks.
 
-```d
+```rc
 module my.custom.app;
 
 import core.stdc.stdio;
@@ -80,7 +83,7 @@ int main() {
 - `auto x = e` infers the type from the initializer.
 - Kebab-case: `a-b` is `a_b`; `-foo` is `_foo`. Subtraction still needs spaces: `a - b`.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -102,7 +105,7 @@ int main() {
 
 Trailing `;` after `struct` / `class` / `enum` is optional.
 
-```d
+```rc
 import core.stdc.stdio;
 
 struct Point {
@@ -123,9 +126,9 @@ int main() {
 
 ## 4. Casts
 
-Use `cast(T) expr`. C-style `(T) expr` is an error. Compound literals: `cast(struct Point){10, 20}`.
+Use `cast(T) expr`. C-style `(T) expr` is an error. The generic form `cast<T>(expr)` is also accepted. Compound literals: `cast(struct Point){10, 20}`.
 
-```d
+```rc
 import core.stdc.stdio;
 
 struct Point {
@@ -150,7 +153,7 @@ A slice `T[]` is `{ length, ptr }`. Slice with `arr[start..end]`. Bounds checks 
 
 `shared T*` is a mutable borrow; `T*` is read-only. Two `shared` pointers to the same local warn.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -177,7 +180,7 @@ int main() {
 
 `assert(cond)` and `assert(cond, "msg")`. Switch on an enum without every `case` (and without `default`) warns.
 
-```d
+```rc
 import core.stdc.stdio;
 
 enum Color {
@@ -214,7 +217,7 @@ int main() {
 
 `r"..."` keeps backslashes. `q{...}`, `q"..."`, `q|...|` are heredocs.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -233,7 +236,7 @@ int main() {
 
 ## 8. `asmalias`, `export`, `=>`
 
-```d
+```rc
 import core.stdc.stdio;
 
 int add(int a, int b) {
@@ -261,7 +264,7 @@ int main() {
 
 On Windows, undeclared calls resolve from system DLLs. Default return type is `int`; use `cast(T)` to coerce.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -283,7 +286,7 @@ Methods mangle to `Struct_name(Struct *this, ...)`. Inside the body use `this->f
 - `class` is `struct`. Out-of-line: `Ret Class::name(Args) { ... }`.
 - Operators: `operator_plus` and `` a `+ b ``.
 
-```d
+```rc
 import core.stdc.stdio;
 
 class Point {
@@ -315,7 +318,7 @@ int main() {
 
 Inline methods and colon UFCS on `fnptr` fields:
 
-```d
+```rc
 import core.stdc.stdio;
 
 struct Rectangle {
@@ -340,7 +343,7 @@ int main() {
 }
 ```
 
-```d
+```rc
 import core.stdc.stdio;
 
 struct Stack {
@@ -377,7 +380,7 @@ int main() {
 }
 ```
 
-~~~~d
+~~~~rc
 import core.stdc.stdio;
 
 struct Vector {
@@ -410,7 +413,7 @@ int main() {
 
 Runs at the end of the enclosing block (including `return` / `break`).
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -430,7 +433,7 @@ int main() {
 
 `T?`, compare with `null`, unwrap with `.value` or postfix `!`.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -454,7 +457,7 @@ int main() {
 
 Locals declared **before** the nested function are captured. Recursion works.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int sum_to(int n) {
@@ -481,7 +484,9 @@ int main() {
 
 `move T*` is unique ownership. Unary `move` transfers and zeros the source. No automatic free.
 
-```d
+Move-linearity warnings report use of a moved value and moving a value twice; reassigning the pointer clears the mark.
+
+```rc
 import core.stdc.stdio;
 import core.stdc.stdlib;
 
@@ -489,7 +494,7 @@ int main() {
     move int* p = cast(move int*)malloc(sizeof(int));
     *p = 42;
     move int* q = move p;
-    printf("q=%d p_is_null=%d\n", *q, p == null);
+    printf("q=%d\n", *q);
     free(q);
     return 0;
 }
@@ -501,7 +506,7 @@ int main() {
 
 Parameters must be typed. Capture follows nested-function rules.
 
-```d
+```rc
 import core.stdc.stdio;
 
 int main() {
@@ -521,9 +526,9 @@ int main() {
 
 ## 16. Refined types
 
-Save as **`.rc`**. Predicates are checked at runtime; ABI is the base type.
+Predicates are checked at runtime; ABI is the base type. `-no-refine-check` disables runtime refinement and struct-invariant checks.
 
-```d
+```rc
 import core.stdc.stdio;
 
 refined int Pos where (this > 0);
@@ -539,11 +544,114 @@ int main() {
 
 ---
 
-## 17. Showcase
+## 17. Conditionals
+
+`version (Name)` tests a version identifier; define one with `ccap -version=Name` or in source with `version = Name;`. `all` is always true and `none` always false. Built-in ids include `ccap`, `c_cap`, `BetterC`, and the target platform/architecture (`Windows`, `X86_64`, ...).
+
+`static if (expr)` folds a compile-time constant expression. Both support `else`, `else static if`, and `else version` chains, statements or declarations, and struct members.
+
+```rc
+import core.stdc.stdio;
+
+version = demo_feature;
+
+version (demo_feature) {
+    const int FEATURE = 1;
+} else {
+    const int FEATURE = 0;
+}
+
+static if (sizeof(int) == 4) {
+    const int INT4 = 1;
+} else {
+    const int INT4 = 0;
+}
+
+int main() {
+    version (ccap) {
+        printf("ccap on\n");
+    }
+    printf("FEATURE=%d INT4=%d\n", FEATURE, INT4);
+    return 0;
+}
+```
+
+---
+
+## 18. Contracts and invariants
+
+Function contracts attach `in` and `out (result)` blocks before the body; their assertions run on entry and exit. `out (result)` names the return value. `return` is not allowed inside a contract, and contracts are not supported on `inline` functions.
+
+A struct `invariant (pred)` is checked on field stores, assignment, parameter passing, and returns. `-no-refine-check` disables runtime checks for refined types and struct invariants.
+
+```rc
+import core.stdc.stdio;
+
+struct Range {
+    int lo;
+    int hi;
+    invariant (this.lo <= this.hi);
+};
+
+int add10(int x)
+in {
+    assert(x > 0, "x must be positive");
+}
+out (result) {
+    assert(result >= 10);
+}
+{
+    return x + 10;
+}
+
+int main() {
+    Range r = { 1, 4 };
+    printf("range=%d..%d add=%d\n", r.lo, r.hi, add10(5));
+    return 0;
+}
+```
+
+---
+
+## 19. Capsular programming
+
+- `fn name[sockets](params) -> ret { ... }` declares a function with an optional socket block; `;` is a prototype and `=> expr;` a shorthand body. An omitted return type is `void`. `static`, `inline`, and `extern` modifiers are accepted.
+- Sockets are named `fn`-pointer parameters: `fn compute[log: fn(int), op: fn(int) -> int](int x) -> int`. Pass them at the call site with `compute[my_log, dbl](5)`.
+- A function with no socket block is a **leaf** and is callable by name anywhere. A capsule (function with sockets) is callable by name only from the same layer, from a layer that lists its layer as a dependency (`layer ui: db, util;`), or through a socket / function-pointer parameter. Otherwise the compiler reports a `Capsule Violation`. Packages come from `module a.b.c;` (package `a`); layers are compared within a package.
+- `let name: T = init;` / `let name = init;` declares a local variable (`for` initialisers too), and `cast<T>(x)` is a generic cast.
+- Decorators: `@export`, `@capsule`, `@wasi("module", "name")` (accepted, no WASM output), and `@import("lib")` (inlines `lib/lib.rc`).
+
+```rc
+module tutorial.capsular;
+layer app;
+
+import core.stdc.stdio;
+
+fn my_log(int v) { printf("log %d\n", v); }
+fn dbl(int v) -> int => v * 2;
+
+fn compute[log: fn(int), op: fn(int) -> int](int x) -> int {
+    log(x);
+    return op(x);
+}
+
+@capsule
+@export
+fn main() -> int {
+    let n: int = compute[my_log, dbl](5);
+    let ratio: int = cast<int>(2.9);
+    printf("n=%d ratio=%d\n", n, ratio);
+    return 0;
+}
+```
+
+---
+
+## 20. Showcase
 
 Save as `tutorial.rc` and run `ccap run tutorial.rc`.
 
-```d
+```rc
 module tutorial_showcase;
 
 import core.stdc.stdio;
@@ -601,7 +709,7 @@ int main() {
 
 ---
 
-## 18. CLI
+## 21. CLI
 
 ```powershell
 cmake -B build
@@ -614,4 +722,7 @@ build/Release/ccap.exe build tutorial.rc
 ccap -trace run app.rc
 ccap -check-leaks run app.rc
 ccap -json-errors build app.rc
+ccap -version=demo_feature run app.rc
+ccap -no-refine-check run app.rc
+ccap test
 ```
