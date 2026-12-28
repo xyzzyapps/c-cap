@@ -12,7 +12,7 @@
   - -no-refine-check disables struct invariants
   - assert message must be a string
   - top-level assert in dialect -> error
-- [x] CapsuleC syntax: `fn` decls (`[static|inline|extern] fn name[sockets](...) -> ret`,
+- [x] Capsular programming syntax: `fn` decls (`[static|inline|extern] fn name[sockets](...) -> ret`,
   prototypes, `=>`), socket blocks, `fn(...) -> ret` types, socket calls
   `callee[sock1, sock2](args)`, `let`, `cast<T>(x)`, decorators
   (`@export`, `@capsule`, `@wasi`, `@import("lib")`)
@@ -35,5 +35,5 @@
   the next boundary check (return, pass, copy, cast).
 - `move` on struct values is not supported.
 - `@wasi` is parsed and accepted; no wasm attributes are emitted.
-- CapsuleC exotic types (`_BitInt`, `_Decimal*`, `_Complex`, `_Imaginary`,
+- Capsular programming exotic types (`_BitInt`, `_Decimal*`, `_Complex`, `_Imaginary`,
   `constexpr`) are not supported.

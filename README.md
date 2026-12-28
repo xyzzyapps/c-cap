@@ -1,6 +1,6 @@
 # Ĉ — c cap
 
-**Ĉ** ("c cap", U+0108 LATIN CAPITAL LETTER C WITH CIRCUMFLEX) is a TinyCC fork that compiles a BetterC dialect (`.rc`).
+**Ĉ** ("c cap", U+0108 LATIN CAPITAL LETTER C WITH CIRCUMFLEX) is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Ĉ is implemented as a TinyCC fork that compiles the `.rc` dialect (`.c` stays C).
 
 **Start here:** [doc/TUTORIAL.md](doc/TUTORIAL.md)
 
@@ -18,7 +18,7 @@ Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/c_cap_grammar.ebnf](d
 - `export`, undeclared dynamic symbols, `-trace`, `-check-leaks`
 - `version (X)` / `static if (expr)`, `-version=Name`, move-linearity warnings, `-no-refine-check`
 - function contracts (`in` / `out (result)`) and runtime `assert`
-- CapsuleC features: `fn name[sockets](params) -> ret`, `fn(...) -> ret` types,
+- Capsular programming: `fn name[sockets](params) -> ret`, `fn(...) -> ret` types,
   `callee[sock1, sock2](args)`, `let`, `cast<T>(x)`, decorators (`@export`, `@capsule`,
   `@wasi`, `@import("lib")`), capsular constraint validation and package layers
   (`layer ui: db, util;`)

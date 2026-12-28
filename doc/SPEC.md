@@ -4,7 +4,7 @@
 **Tests:** `python scripts/run_ported_tests.py` (`000`–`121`)  
 **Kept alongside this spec:** [TUTORIAL.md](TUTORIAL.md), [c_cap_grammar.ebnf](c_cap_grammar.ebnf), [CodingStyle](CodingStyle)
 
-This is the language spec and feature audit. Dialect syntax is gated on `.rc`; `.c` stays C.
+This is the language spec and feature audit for Ĉ ("c cap"), an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Dialect syntax is gated on `.rc`; `.c` stays C.
 
 ---
 
@@ -87,7 +87,7 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 | Optional `;` after `struct`/`enum` `}` | **Works** | `060` |
 | `version (X)` / `static if (expr)` | **Works** | no scope; struct members; else-if chains; ids `c_cap`, `C_CAP`, `ccap`, `CCAP`, legacy `dmm`/`DMM`; `094`, `095`, `114`, `121` |
 | `in` / `out (result)` contracts | **Works** | `102`–`104`, `115`, `116`, `120` |
-| CapsuleC `fn` / sockets / layers | **Works** | `107`–`113` (section 6) |
+| Capsular programming (`fn` / sockets / layers) | **Works** | `107`–`113` (section 6) |
 
 ### Methods & operators
 
@@ -213,9 +213,9 @@ Known limits: invariants are not re-checked for field writes through pointers or
 
 ---
 
-## 6. CapsuleC
+## 6. Capsular programming
 
-CapsuleC features are available in `.rc` dialect files:
+Capsular programming features are available in `.rc` dialect files:
 
 - `fn` declarations: `[static] [inline] [extern] fn name[sockets](params) -> ret { ... }`,
   prototype `;`, shorthand `=> expr;`; omitted return type is `void`.
@@ -309,6 +309,6 @@ python scripts/run_ported_tests.py
 | `100`–`101` | struct invariants (pass/fail) |
 | `102`–`104` | function contracts (pass/fail in/out) |
 | `105`–`106` | refined types in structs, arrays, slices, pointers |
-| `107`–`113` | CapsuleC: syntax, sockets, layers, violations, decorators |
+| `107`–`113` | Capsular programming: syntax, sockets, layers, violations, decorators |
 | `114`–`120` | conditionals in structs, contract/assert errors, void out, no-refine invariants |
 | `121` | literate `cap` fence, rebrand `version()` identifiers |

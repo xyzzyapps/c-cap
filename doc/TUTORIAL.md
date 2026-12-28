@@ -2,7 +2,7 @@
 
 D is a modern, general-purpose systems programming language. The **BetterC** subset of D disables the garbage collector, RTTI, and class-based OOP so programs link with ordinary C libraries.
 
-`Ĉ` compiles this dialect from **`.rc`** files. Every example below is a complete program; copy it and run `ccap run file.rc`.
+`Ĉ` ("c cap"), an experimental extension to C for capsular programming (strong encapsulation, refinement types, and contracts), compiles this dialect from **`.rc`** files. Every example below is a complete program; copy it and run `ccap run file.rc`.
 
 See [SPEC.md](SPEC.md) for the language spec.
 
