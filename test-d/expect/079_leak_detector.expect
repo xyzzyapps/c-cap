@@ -1,6 +1,6 @@
-﻿done
+done
 
-=== DMM LEAK REPORT ===
+=== Ĉ LEAK REPORT ===
 allocations: 5 | frees: 2
 total allocated: 494 bytes
 total freed: 350 bytes

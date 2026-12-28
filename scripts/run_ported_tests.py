@@ -8,8 +8,8 @@ _ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 expect_dir = os.path.join(_ROOT, "test-d", "expect")
 d_tests_dir = os.path.join(_ROOT, "test-d")
 
-def _find_dmm():
-    names = ["dmm.exe", "dmm"]
+def _find_ccap():
+    names = ["ccap.exe", "ccap"]
     dirs = [
         os.path.join(_ROOT, "build", "Release"),
         os.path.join(_ROOT, "build"),
@@ -20,22 +20,22 @@ def _find_dmm():
             p = os.path.join(d, name)
             if os.path.isfile(p):
                 return p
-    return os.path.join(_ROOT, "build", "Release", "dmm.exe")
+    return os.path.join(_ROOT, "build", "Release", "ccap.exe")
 
-tcc_exe = os.environ.get("DMM") or _find_dmm()
+tcc_exe = os.environ.get("CCAP") or _find_ccap()
 
 if not os.path.isfile(tcc_exe):
     raise SystemExit(
-        f"dmm executable not found at {tcc_exe}; build it first: "
+        f"ccap executable not found at {tcc_exe}; build it first: "
         "cmake --build build --config Release"
     )
 
 # Run tests in an isolated scratch directory: some tests write files
 # (078 writes trace.yaml, 033 writes test-d/expect/fred.txt) and must not
-# dirty the source tree. DMMROOT lets the compiler locate import/.
-tcc_cwd = tempfile.mkdtemp(prefix="dmm-tests-")
+# dirty the source tree. CCAPROOT lets the compiler locate import/.
+tcc_cwd = tempfile.mkdtemp(prefix="ccap-tests-")
 os.makedirs(os.path.join(tcc_cwd, "test-d", "expect"), exist_ok=True)
-test_env = dict(os.environ, DMMROOT=_ROOT)
+test_env = dict(os.environ, CCAPROOT=_ROOT)
 
 core_tests = [
     "000_assignment",
@@ -156,6 +156,7 @@ core_tests = [
     "118_test_assert_msg_err",
     "119_test_assert_toplevel_err",
     "120_test_inline_contract_err",
+    "121_test_cap_literate",
 ]
 
 
@@ -211,7 +212,8 @@ for test in core_tests:
         cmd += ["arg1", "arg2", "arg3", "arg4", "arg5"]
         
     try:
-        res = subprocess.run(cmd, capture_output=True, text=True, timeout=5,
+        res = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", timeout=5,
                              cwd=tcc_cwd, env=test_env)
         stdout = normalize_output(res.stdout)
         stderr = res.stderr.strip()

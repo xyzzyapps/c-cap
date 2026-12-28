@@ -1,10 +1,10 @@
-# dmm
+# Ĉ — c cap
 
-A TinyCC fork that compiles a BetterC dialect (`.rc`).
+**Ĉ** ("c cap", U+0108 LATIN CAPITAL LETTER C WITH CIRCUMFLEX) is a TinyCC fork that compiles a BetterC dialect (`.rc`).
 
 **Start here:** [doc/TUTORIAL.md](doc/TUTORIAL.md)
 
-Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/dmm_grammar.ebnf](doc/dmm_grammar.ebnf)
+Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/c_cap_grammar.ebnf](doc/c_cap_grammar.ebnf)
 
 ## Features
 
@@ -28,12 +28,12 @@ Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/dmm_grammar.ebnf](doc
 ```powershell
 cmake -B build
 cmake --build build --config Release
-build/Release/dmm.exe run examples/064_ex1.rc
+build/Release/ccap.exe run examples/064_ex1.rc
 ```
 
 ```powershell
-dmm build file.rc
-dmm run file.rc
+ccap build file.rc
+ccap run file.rc
 ```
 
 Tests: `python scripts/run_ported_tests.py`

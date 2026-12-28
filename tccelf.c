@@ -1080,17 +1080,17 @@ static void update_gnu_hash(TCCState *s1, Section *gnu_hash)
 #endif /* ELF_OBJ_ONLY */
 
 #ifdef _WIN32
-/* Last DLL basename that dmm_resolve_dynamic_symbol found a symbol in.
+/* Last DLL basename that ccap_resolve_dynamic_symbol found a symbol in.
    Used by PE import injection so far addresses go through IAT thunks. */
-static char dmm_last_resolved_dll[MAX_PATH];
+static char ccap_last_resolved_dll[MAX_PATH];
 
-const char *dmm_get_last_resolved_dll(void)
+const char *ccap_get_last_resolved_dll(void)
 {
-    return dmm_last_resolved_dll[0] ? dmm_last_resolved_dll : NULL;
+    return ccap_last_resolved_dll[0] ? ccap_last_resolved_dll : NULL;
 }
 
-static void __dmm_missing_symbol_error(const char *name) {
-    fprintf(stderr, "\n--- DMM RUNTIME ERROR ---\n");
+static void __ccap_missing_symbol_error(const char *name) {
+    fprintf(stderr, "\n--- CCAP RUNTIME ERROR ---\n");
     fprintf(stderr, "Undeclared function '%s' could not be resolved in any loaded DLL.\n", name);
     fprintf(stderr, "Please verify that the target DLL (e.g. raylib.dll) is in the current directory or search path.\n");
     fprintf(stderr, "--------------------------\n");
@@ -1100,7 +1100,7 @@ static void __dmm_missing_symbol_error(const char *name) {
 
 /* Emit a near-callable trampoline that jumps to an absolute 64-bit address.
    Direct PLT32/PC32 relocs cannot reach DLL code that is >2GB away (Windows x64). */
-static addr_t dmm_create_abs_call_stub(void *target)
+static addr_t ccap_create_abs_call_stub(void *target)
 {
 #ifdef TCC_TARGET_X86_64
     unsigned char *stub = (unsigned char *)VirtualAlloc(
@@ -1120,7 +1120,7 @@ static addr_t dmm_create_abs_call_stub(void *target)
 #endif
 }
 
-void *dmm_resolve_dynamic_symbol(const char *name) {
+void *ccap_resolve_dynamic_symbol(const char *name) {
     static const char *standard_lib_names[] = {
         "kernel32.dll", "user32.dll", "gdi32.dll",
         "msvcrt.dll", "shell32.dll", "advapi32.dll"
@@ -1131,7 +1131,7 @@ void *dmm_resolve_dynamic_symbol(const char *name) {
     void *addr = NULL;
     int i;
 
-    dmm_last_resolved_dll[0] = 0;
+    ccap_last_resolved_dll[0] = 0;
     if (real_name[0] == '_')
         real_name++;
 
@@ -1147,7 +1147,7 @@ void *dmm_resolve_dynamic_symbol(const char *name) {
         if (standard_libs[i]) {
             addr = (void *)GetProcAddress(standard_libs[i], real_name);
             if (addr) {
-                pstrcpy(dmm_last_resolved_dll, sizeof dmm_last_resolved_dll,
+                pstrcpy(ccap_last_resolved_dll, sizeof ccap_last_resolved_dll,
                         standard_lib_names[i]);
                 return addr;
             }
@@ -1212,7 +1212,7 @@ void *dmm_resolve_dynamic_symbol(const char *name) {
                 if (hLib) {
                     addr = (void *)GetProcAddress(hLib, real_name);
                     if (addr) {
-                        pstrcpy(dmm_last_resolved_dll, sizeof dmm_last_resolved_dll, full);
+                        pstrcpy(ccap_last_resolved_dll, sizeof ccap_last_resolved_dll, full);
                         FindClose(hFind);
                         return addr;
                     }
@@ -1224,7 +1224,7 @@ void *dmm_resolve_dynamic_symbol(const char *name) {
     return NULL;
 }
 
-static addr_t dmm_create_missing_symbol_stub(TCCState *s1, const char *name) {
+static addr_t ccap_create_missing_symbol_stub(TCCState *s1, const char *name) {
     unsigned char *stub;
     char *name_copy;
     (void)s1;
@@ -1246,7 +1246,7 @@ static addr_t dmm_create_missing_symbol_stub(TCCState *s1, const char *name) {
     *(uint64_t *)(stub + 2) = (uint64_t)name_copy;
     stub[10] = 0x48;
     stub[11] = 0xb8;
-    *(uint64_t *)(stub + 12) = (uint64_t)&__dmm_missing_symbol_error;
+    *(uint64_t *)(stub + 12) = (uint64_t)&__ccap_missing_symbol_error;
     stub[20] = 0xff;
     stub[21] = 0xe0;
     return (addr_t)stub;
@@ -1256,12 +1256,12 @@ static addr_t dmm_create_missing_symbol_stub(TCCState *s1, const char *name) {
 #endif
 }
 #else
-void *dmm_resolve_dynamic_symbol(const char *name) { (void)name; return NULL; }
-const char *dmm_get_last_resolved_dll(void) { return NULL; }
-static addr_t dmm_create_missing_symbol_stub(TCCState *s1, const char *name) {
+void *ccap_resolve_dynamic_symbol(const char *name) { (void)name; return NULL; }
+const char *ccap_get_last_resolved_dll(void) { return NULL; }
+static addr_t ccap_create_missing_symbol_stub(TCCState *s1, const char *name) {
     (void)s1; (void)name; return 0;
 }
-static addr_t dmm_create_abs_call_stub(void *target) { (void)target; return 0; }
+static addr_t ccap_create_abs_call_stub(void *target) { (void)target; return 0; }
 #endif
 
 /* relocate symbol table, resolve undefined symbols if do_resolve is
@@ -1313,14 +1313,14 @@ ST_FUNC void relocate_syms(TCCState *s1, Section *symtab, int do_resolve)
             if (sym_bind == STB_WEAK)
                 sym->st_value = 0;
             else {
-                void *addr = dmm_resolve_dynamic_symbol(name);
+                void *addr = ccap_resolve_dynamic_symbol(name);
                 if (addr) {
                     /* Never plant a far absolute DLL address directly: x86_64
                        call/jmp rel32 cannot reach >2GB. Use a trampoline. */
-                    addr_t stub = dmm_create_abs_call_stub(addr);
+                    addr_t stub = ccap_create_abs_call_stub(addr);
                     sym->st_value = stub ? stub : (addr_t)addr;
                 } else {
-                    addr_t stub = dmm_create_missing_symbol_stub(s1, name);
+                    addr_t stub = ccap_create_missing_symbol_stub(s1, name);
                     if (stub) {
                         sym->st_value = stub;
                     } else {

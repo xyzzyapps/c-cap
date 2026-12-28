@@ -726,8 +726,8 @@ struct sym_attr {
 #define PE_DLLCHARACTERISTICS_TERMINAL_SERVER_AWARE 0x8000
 #endif
 
-/* dmm version identifier: known to the compiler; defined or not on this target */
-struct DmmVersion {
+/* ccap version identifier: known to the compiler; defined or not on this target */
+struct CcapVersion {
     char *name;
     int defined;
 };
@@ -1026,8 +1026,8 @@ struct TCCState {
     /* BetterC loaded modules */
     char **loaded_modules;
     int nb_loaded_modules;
-    /* dmm version identifiers (-version=Name / version = Name;) */
-    struct DmmVersion *versions;
+    /* ccap version identifiers (-version=Name / version = Name;) */
+    struct CcapVersion *versions;
     int nb_versions;
 };
 
@@ -1278,9 +1278,9 @@ PUB_FUNC void _tcc_warning(const char *fmt, ...) PRINTF_LIKE(1,2);
 
 /* other utilities */
 ST_FUNC void dynarray_add(void *ptab, int *nb_ptr, void *data);
-ST_FUNC void dmm_version_set(TCCState *s1, const char *name, int defined);
+ST_FUNC void ccap_version_set(TCCState *s1, const char *name, int defined);
 /* 1 = defined, 0 = known but not defined, -1 = unknown (typo) */
-ST_FUNC int dmm_version_check(TCCState *s1, const char *name);
+ST_FUNC int ccap_version_check(TCCState *s1, const char *name);
 ST_FUNC int pe_dll_has_export(const char *filename, const char *name);
 ST_FUNC void dynarray_reset(void *pp, int *n);
 ST_INLN void cstr_ccat(CString *cstr, int ch);

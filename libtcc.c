@@ -896,8 +896,14 @@ static void preprocess_literate_markdown(char *text)
                 } else if (line_end - tag >= 2 && memcasecmp(tag, "rc", 2) == 0 &&
                            (tag + 2 == line_end || tag[2] == ' ' || tag[2] == '\t' || tag[2] == '\r' || tag[2] == '\n')) {
                     is_opening = 1;
-                } else if (line_end - tag >= 3 && memcasecmp(tag, "dmm", 3) == 0 &&
+                } else if (line_end - tag >= 3 && (memcasecmp(tag, "cap", 3) == 0 || memcasecmp(tag, "dmm", 3) == 0) &&
                            (tag + 3 == line_end || tag[3] == ' ' || tag[3] == '\t' || tag[3] == '\r' || tag[3] == '\n')) {
+                    is_opening = 1;
+                } else if (line_end - tag >= 4 && memcasecmp(tag, "ccap", 4) == 0 &&
+                           (tag + 4 == line_end || tag[4] == ' ' || tag[4] == '\t' || tag[4] == '\r' || tag[4] == '\n')) {
+                    is_opening = 1;
+                } else if (line_end - tag >= 5 && memcasecmp(tag, "c_cap", 5) == 0 &&
+                           (tag + 5 == line_end || tag[5] == ' ' || tag[5] == '\t' || tag[5] == '\r' || tag[5] == '\n')) {
                     is_opening = 1;
                 } else if (line_end - tag >= 4 && memcasecmp(tag, "dlhs", 4) == 0 &&
                            (tag + 4 == line_end || tag[4] == ' ' || tag[4] == '\t' || tag[4] == '\r' || tag[4] == '\n')) {
@@ -1018,7 +1024,7 @@ LIBTCCAPI void tcc_undefine_symbol(TCCState *s1, const char *sym)
 
 /* Record a version identifier. defined=0 makes it merely "known" so that
    version(X) on another platform is false instead of an error. */
-ST_FUNC void dmm_version_set(TCCState *s1, const char *name, int defined)
+ST_FUNC void ccap_version_set(TCCState *s1, const char *name, int defined)
 {
     int i;
     for (i = 0; i < s1->nb_versions; i++) {
@@ -1036,7 +1042,7 @@ ST_FUNC void dmm_version_set(TCCState *s1, const char *name, int defined)
 }
 
 /* 1 = defined, 0 = known but undefined on this target, -1 = unknown name */
-ST_FUNC int dmm_version_check(TCCState *s1, const char *name)
+ST_FUNC int ccap_version_check(TCCState *s1, const char *name)
 {
     int i;
     if (!strcmp(name, "all"))
@@ -1093,46 +1099,51 @@ LIBTCCAPI TCCState *tcc_new(void)
     /* might be used in error() before preprocess_start() */
     s->include_stack_ptr = s->include_stack;
 
-    /* dmm version identifiers for version() / static if.
+    /* ccap version identifiers for version() / static if.
        Platform names are always "known"; only the matching target defines them. */
-    dmm_version_set(s, "all", 1);
-    dmm_version_set(s, "none", 0);
-    dmm_version_set(s, "dmm", 1);
-    dmm_version_set(s, "DMM", 1);
-    dmm_version_set(s, "BetterC", 1);
-    dmm_version_set(s, "D_Version2", 1);
-    dmm_version_set(s, "Windows", 0);
-    dmm_version_set(s, "Win32", 0);
-    dmm_version_set(s, "Win64", 0);
-    dmm_version_set(s, "Posix", 0);
-    dmm_version_set(s, "linux", 0);
-    dmm_version_set(s, "OSX", 0);
-    dmm_version_set(s, "X86_64", 0);
-    dmm_version_set(s, "I386", 0);
-    dmm_version_set(s, "ARM", 0);
-    dmm_version_set(s, "ARM64", 0);
+    ccap_version_set(s, "all", 1);
+    ccap_version_set(s, "none", 0);
+    ccap_version_set(s, "c_cap", 1);
+    ccap_version_set(s, "C_CAP", 1);
+    ccap_version_set(s, "ccap", 1);
+    ccap_version_set(s, "CCAP", 1);
+    /* legacy identifiers */
+    ccap_version_set(s, "dmm", 1);
+    ccap_version_set(s, "DMM", 1);
+    ccap_version_set(s, "BetterC", 1);
+    ccap_version_set(s, "D_Version2", 1);
+    ccap_version_set(s, "Windows", 0);
+    ccap_version_set(s, "Win32", 0);
+    ccap_version_set(s, "Win64", 0);
+    ccap_version_set(s, "Posix", 0);
+    ccap_version_set(s, "linux", 0);
+    ccap_version_set(s, "OSX", 0);
+    ccap_version_set(s, "X86_64", 0);
+    ccap_version_set(s, "I386", 0);
+    ccap_version_set(s, "ARM", 0);
+    ccap_version_set(s, "ARM64", 0);
 #ifdef TCC_TARGET_PE
-    dmm_version_set(s, "Windows", 1);
-    dmm_version_set(s, "Win32", 1);
+    ccap_version_set(s, "Windows", 1);
+    ccap_version_set(s, "Win32", 1);
 #ifdef TCC_TARGET_X86_64
-    dmm_version_set(s, "Win64", 1);
+    ccap_version_set(s, "Win64", 1);
 #endif
 #else
-    dmm_version_set(s, "Posix", 1);
+    ccap_version_set(s, "Posix", 1);
 #ifdef TCC_TARGET_MACHO
-    dmm_version_set(s, "OSX", 1);
+    ccap_version_set(s, "OSX", 1);
 #else
-    dmm_version_set(s, "linux", 1);
+    ccap_version_set(s, "linux", 1);
 #endif
 #endif
 #if defined TCC_TARGET_X86_64
-    dmm_version_set(s, "X86_64", 1);
+    ccap_version_set(s, "X86_64", 1);
 #elif defined TCC_TARGET_I386
-    dmm_version_set(s, "I386", 1);
+    ccap_version_set(s, "I386", 1);
 #elif defined TCC_TARGET_ARM
-    dmm_version_set(s, "ARM", 1);
+    ccap_version_set(s, "ARM", 1);
 #elif defined TCC_TARGET_ARM64
-    dmm_version_set(s, "ARM64", 1);
+    ccap_version_set(s, "ARM64", 1);
 #endif
 
     tcc_set_lib_path(s, CONFIG_TCCDIR);
@@ -1460,7 +1471,7 @@ static const char trace_helper_code[] =
     "#include <stdio.h>\n"
     "#include <stdlib.h>\n"
     "#include <stdarg.h>\n"
-    "void __dmm_trace_print(const char *fmt, ...) {\n"
+    "void __ccap_trace_print(const char *fmt, ...) {\n"
     "    static FILE *trace_file = NULL;\n"
     "    static int initialized = 0;\n"
     "    if (!initialized) {\n"
@@ -1482,7 +1493,7 @@ static const char trace_helper_code[] =
 static const char null_safety_helper_code[] =
     "#include <stdio.h>\n"
     "#include <stdlib.h>\n"
-    "void __dmm_null_safety_panic(const char *file, int line) {\n"
+    "void __ccap_null_safety_panic(const char *file, int line) {\n"
     "    fprintf(stderr, \"%s:%d: Null safety panic: forced unwrap of null value\\n\", file, line);\n"
     "    exit(1);\n"
     "}\n"
@@ -1500,7 +1511,7 @@ static const char null_safety_helper_code[] =
     "    if (!pred)\n"
     "        __rfc_refine_panic(file, line, name);\n"
     "}\n"
-    "void __dmm_assert_fail(const char *file, int line, const char *msg) {\n"
+    "void __ccap_assert_fail(const char *file, int line, const char *msg) {\n"
     "    fprintf(stderr, \"%s:%d: Assertion failed\", file ? file : \"?\", line);\n"
     "    if (msg && msg[0])\n"
     "        fprintf(stderr, \": %s\", msg);\n"
@@ -1513,112 +1524,112 @@ static const char leak_helper_code[] =
     "#include <stdio.h>\n"
     "#include <stdlib.h>\n"
     "\n"
-    "#define DMM_MAX_TRACKED 4096\n"
+    "#define CCAP_MAX_TRACKED 4096\n"
     "\n"
-    "static void *__dmm_ptrs[DMM_MAX_TRACKED];\n"
-    "static int __dmm_sizes[DMM_MAX_TRACKED];\n"
-    "static int __dmm_count = 0;\n"
-    "static int __dmm_registered = 0;\n"
-    "static int __dmm_alloc_calls = 0;\n"
-    "static int __dmm_free_calls = 0;\n"
-    "static int __dmm_total_alloc = 0;\n"
-    "static int __dmm_total_freed = 0;\n"
+    "static void *__ccap_ptrs[CCAP_MAX_TRACKED];\n"
+    "static int __ccap_sizes[CCAP_MAX_TRACKED];\n"
+    "static int __ccap_count = 0;\n"
+    "static int __ccap_registered = 0;\n"
+    "static int __ccap_alloc_calls = 0;\n"
+    "static int __ccap_free_calls = 0;\n"
+    "static int __ccap_total_alloc = 0;\n"
+    "static int __ccap_total_freed = 0;\n"
     "\n"
-    "void __dmm_leak_report(void) {\n"
-    "    printf(\"\\n=== DMM LEAK REPORT ===\\n\");\n"
+    "void __ccap_leak_report(void) {\n"
+    "    printf(\"\\n=== \\xC4\\x88 LEAK REPORT ===\\n\");\n"
     "    printf(\"allocations: %d | frees: %d\\n\",\n"
-    "            __dmm_alloc_calls, __dmm_free_calls);\n"
+    "            __ccap_alloc_calls, __ccap_free_calls);\n"
     "    printf(\"total allocated: %d bytes\\n\",\n"
-    "            __dmm_total_alloc);\n"
+    "            __ccap_total_alloc);\n"
     "    printf(\"total freed: %d bytes\\n\",\n"
-    "            __dmm_total_freed);\n"
-    "    if (__dmm_count == 0) {\n"
+    "            __ccap_total_freed);\n"
+    "    if (__ccap_count == 0) {\n"
     "        printf(\"no leaks detected\\n\");\n"
     "    } else {\n"
     "        printf(\"%d leak(s) detected:\\n\",\n"
-    "                __dmm_count);\n"
+    "                __ccap_count);\n"
     "        int i;\n"
-    "        for (i = 0; i < __dmm_count; i++) {\n"
+    "        for (i = 0; i < __ccap_count; i++) {\n"
     "            printf(\"  leak[%d]: %d bytes\\n\",\n"
-    "                    i, __dmm_sizes[i]);\n"
+    "                    i, __ccap_sizes[i]);\n"
     "        }\n"
     "    }\n"
     "    printf(\"=======================\\n\");\n"
     "}\n"
     "\n"
-    "static void __dmm_ensure(void) {\n"
-    "    if (!__dmm_registered) {\n"
-    "        __dmm_registered = 1;\n"
-    "        atexit(__dmm_leak_report);\n"
+    "static void __ccap_ensure(void) {\n"
+    "    if (!__ccap_registered) {\n"
+    "        __ccap_registered = 1;\n"
+    "        atexit(__ccap_leak_report);\n"
     "    }\n"
     "}\n"
     "\n"
-    "void *dmm_malloc(int size) {\n"
-    "    __dmm_ensure();\n"
+    "void *ccap_malloc(int size) {\n"
+    "    __ccap_ensure();\n"
     "    void *p = malloc(size);\n"
-    "    if (p && __dmm_count < DMM_MAX_TRACKED) {\n"
-    "        __dmm_ptrs[__dmm_count] = p;\n"
-    "        __dmm_sizes[__dmm_count] = size;\n"
-    "        __dmm_count++;\n"
+    "    if (p && __ccap_count < CCAP_MAX_TRACKED) {\n"
+    "        __ccap_ptrs[__ccap_count] = p;\n"
+    "        __ccap_sizes[__ccap_count] = size;\n"
+    "        __ccap_count++;\n"
     "    }\n"
-    "    __dmm_alloc_calls++;\n"
-    "    __dmm_total_alloc += size;\n"
+    "    __ccap_alloc_calls++;\n"
+    "    __ccap_total_alloc += size;\n"
     "    return p;\n"
     "}\n"
     "\n"
-    "void *dmm_calloc(int n, int size) {\n"
-    "    __dmm_ensure();\n"
+    "void *ccap_calloc(int n, int size) {\n"
+    "    __ccap_ensure();\n"
     "    void *p = calloc(n, size);\n"
-    "    if (p && __dmm_count < DMM_MAX_TRACKED) {\n"
-    "        __dmm_ptrs[__dmm_count] = p;\n"
-    "        __dmm_sizes[__dmm_count] = n * size;\n"
-    "        __dmm_count++;\n"
+    "    if (p && __ccap_count < CCAP_MAX_TRACKED) {\n"
+    "        __ccap_ptrs[__ccap_count] = p;\n"
+    "        __ccap_sizes[__ccap_count] = n * size;\n"
+    "        __ccap_count++;\n"
     "    }\n"
-    "    __dmm_alloc_calls++;\n"
-    "    __dmm_total_alloc += n * size;\n"
+    "    __ccap_alloc_calls++;\n"
+    "    __ccap_total_alloc += n * size;\n"
     "    return p;\n"
     "}\n"
     "\n"
-    "void *dmm_realloc(void *old, int size) {\n"
-    "    __dmm_ensure();\n"
+    "void *ccap_realloc(void *old, int size) {\n"
+    "    __ccap_ensure();\n"
     "    int i;\n"
     "    if (old) {\n"
-    "        for (i = 0; i < __dmm_count; i++) {\n"
-    "            if (__dmm_ptrs[i] == old) {\n"
-    "                __dmm_total_freed += __dmm_sizes[i];\n"
-    "                __dmm_ptrs[i] = __dmm_ptrs[__dmm_count-1];\n"
-    "                __dmm_sizes[i] = __dmm_sizes[__dmm_count-1];\n"
-    "                __dmm_count--;\n"
+    "        for (i = 0; i < __ccap_count; i++) {\n"
+    "            if (__ccap_ptrs[i] == old) {\n"
+    "                __ccap_total_freed += __ccap_sizes[i];\n"
+    "                __ccap_ptrs[i] = __ccap_ptrs[__ccap_count-1];\n"
+    "                __ccap_sizes[i] = __ccap_sizes[__ccap_count-1];\n"
+    "                __ccap_count--;\n"
     "                break;\n"
     "            }\n"
     "        }\n"
     "    }\n"
     "    void *p = realloc(old, size);\n"
-    "    if (p && __dmm_count < DMM_MAX_TRACKED) {\n"
-    "        __dmm_ptrs[__dmm_count] = p;\n"
-    "        __dmm_sizes[__dmm_count] = size;\n"
-    "        __dmm_count++;\n"
+    "    if (p && __ccap_count < CCAP_MAX_TRACKED) {\n"
+    "        __ccap_ptrs[__ccap_count] = p;\n"
+    "        __ccap_sizes[__ccap_count] = size;\n"
+    "        __ccap_count++;\n"
     "    }\n"
-    "    __dmm_alloc_calls++;\n"
-    "    __dmm_total_alloc += size;\n"
+    "    __ccap_alloc_calls++;\n"
+    "    __ccap_total_alloc += size;\n"
     "    return p;\n"
     "}\n"
     "\n"
-    "void dmm_free(void *ptr) {\n"
+    "void ccap_free(void *ptr) {\n"
     "    int i;\n"
     "    if (!ptr) return;\n"
-    "    __dmm_free_calls++;\n"
-    "    for (i = 0; i < __dmm_count; i++) {\n"
-    "        if (__dmm_ptrs[i] == ptr) {\n"
-    "            __dmm_total_freed += __dmm_sizes[i];\n"
-    "            __dmm_ptrs[i] = __dmm_ptrs[__dmm_count-1];\n"
-    "            __dmm_sizes[i] = __dmm_sizes[__dmm_count-1];\n"
-    "            __dmm_count--;\n"
+    "    __ccap_free_calls++;\n"
+    "    for (i = 0; i < __ccap_count; i++) {\n"
+    "        if (__ccap_ptrs[i] == ptr) {\n"
+    "            __ccap_total_freed += __ccap_sizes[i];\n"
+    "            __ccap_ptrs[i] = __ccap_ptrs[__ccap_count-1];\n"
+    "            __ccap_sizes[i] = __ccap_sizes[__ccap_count-1];\n"
+    "            __ccap_count--;\n"
     "            free(ptr);\n"
     "            return;\n"
     "        }\n"
     "    }\n"
-    "    printf(\"DMM WARNING: free(0x%llx) untracked\\n\",\n"
+    "    printf(\"CCAP WARNING: free(0x%llx) untracked\\n\",\n"
     "            (unsigned long long)ptr);\n"
     "    free(ptr);\n"
     "}\n";
@@ -2669,7 +2680,7 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
         case TCC_OPTION_version:
             if (!*optarg)
                 return tcc_error_noabort("argument to '-version=' is missing");
-            dmm_version_set(s, optarg, 1);
+            ccap_version_set(s, optarg, 1);
             break;
         case TCC_OPTION_no_refine_check:
             s->do_refine_check = 0;

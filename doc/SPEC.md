@@ -1,8 +1,8 @@
-# DMM Language Specification
+# Ĉ Language Specification
 
 **Version:** 1.0  
-**Tests:** `python scripts/run_ported_tests.py` (`000`–`120`)  
-**Kept alongside this spec:** [TUTORIAL.md](TUTORIAL.md), [dmm_grammar.ebnf](dmm_grammar.ebnf), [CodingStyle](CodingStyle)
+**Tests:** `python scripts/run_ported_tests.py` (`000`–`121`)  
+**Kept alongside this spec:** [TUTORIAL.md](TUTORIAL.md), [c_cap_grammar.ebnf](c_cap_grammar.ebnf), [CodingStyle](CodingStyle)
 
 This is the language spec and feature audit. Dialect syntax is gated on `.rc`; `.c` stays C.
 
@@ -13,7 +13,7 @@ This is the language spec and feature audit. Dialect syntax is gated on `.rc`; `
 | Input | Mode |
 |-------|------|
 | `*.rc` | Dialect (`is_d_lang`) |
-| `*.md`, `*.rc.md` | Literate: fenced `rc` / `dmm` / `betterc` / `d` |
+| `*.md`, `*.rc.md` | Literate: fenced `rc` / `cap` / `ccap` / `c_cap` / `dmm` (legacy) / `betterc` / `d` |
 | `*.c` | Strict C (dialect keywords are identifiers) |
 | `*.d` | Not D source |
 
@@ -85,7 +85,7 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 | Typed `lambda (T x) => …` | **Works** | `075_test_lambda` |
 | Enum switch exhaustiveness | **Works** | `076` |
 | Optional `;` after `struct`/`enum` `}` | **Works** | `060` |
-| `version (X)` / `static if (expr)` | **Works** | no scope; struct members; else-if chains; `094`, `095`, `114` |
+| `version (X)` / `static if (expr)` | **Works** | no scope; struct members; else-if chains; ids `c_cap`, `C_CAP`, `ccap`, `CCAP`, legacy `dmm`/`DMM`; `094`, `095`, `114`, `121` |
 | `in` / `out (result)` contracts | **Works** | `102`–`104`, `115`, `116`, `120` |
 | CapsuleC `fn` / sockets / layers | **Works** | `107`–`113` (section 6) |
 
@@ -104,7 +104,7 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 
 | Feature | Status | Tests |
 |---------|--------|-------|
-| `dmm build/run/compile` | **Works** | |
+| `ccap build/run/compile` | **Works** | |
 | `-json-errors` | **Works** | |
 | `-trace` | **Works** | `078` |
 | `-check-leaks` | **Works** | `079` |
@@ -120,7 +120,7 @@ Full D/Phobos/GC, `foreach`, templates/CTFE, ARC, auto-deref `this`, labeled bre
 
 ## 3. Syntax (normative)
 
-See [dmm_grammar.ebnf](dmm_grammar.ebnf) for EBNF. Tutorial: [TUTORIAL.md](TUTORIAL.md).
+See [c_cap_grammar.ebnf](c_cap_grammar.ebnf) for EBNF. Tutorial: [TUTORIAL.md](TUTORIAL.md).
 
 ```
 module dotted.name;
@@ -158,7 +158,7 @@ Colon-call vs labels / `?:` / `case 1:`: only when the receiver is a struct or p
 
 ## 4. Vs standard D BetterC (highlights)
 
-| Topic | Standard D | dmm |
+| Topic | Standard D | Ĉ |
 |-------|------------|-----|
 | Extension | `.d` | `.rc` |
 | Pointer members | `p.x` auto-deref | `p->x` |
@@ -231,7 +231,7 @@ CapsuleC features are available in `.rc` dialect files:
 - Decorators before a declaration: `@export` (export attribute), `@capsule`
   (marker, accepted), `@wasi("module", "name")` (accepted; no wasm codegen),
   `@import("name")` inlines `lib/name.rc` (searched in the source dir, cwd,
-  `$DMMROOT`, include paths; deduplicated).
+  `$CCAPROOT`, include paths; deduplicated).
 - `module a.b.c;` sets the package to the first component (`a`).
 - Layers: `layer ui;` or `layer ui: db, util;` declares the file's layer and the
   layers it may call (same package; direct dependencies only). A file without a
@@ -292,7 +292,7 @@ Slice lexer: `parse_num` must not swallow `..` (`0..3`). Anonymous slice structs
 
 ```
 python scripts/run_ported_tests.py
-# 118 passed (000–120; skip 059/064/066/067 examples)
+# 119 passed (000–121; skip 059/064/066/067 examples)
 ```
 
 | Tests | Area |
@@ -311,3 +311,4 @@ python scripts/run_ported_tests.py
 | `105`–`106` | refined types in structs, arrays, slices, pointers |
 | `107`–`113` | CapsuleC: syntax, sockets, layers, violations, decorators |
 | `114`–`120` | conditionals in structs, contract/assert errors, void out, no-refine invariants |
+| `121` | literate `cap` fence, rebrand `version()` identifiers |

@@ -22,7 +22,7 @@ int main() {
     enum Choice c = Second;
     Point p = { 1, 2 };
     
-    Node n = { {1, 2}, Second, "dmm" };
+    Node n = { {1, 2}, Second, "ccap" };
 
     int[3] arr = { 100, 200, 300 };
 

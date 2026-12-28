@@ -1,7 +1,7 @@
 /* Test file 071: Arena Allocator */
 
 import core.stdc.stdio;
-import core.dmm.arena;
+import core.cap.arena;
 
 void test_basic_lifecycle() {
     Arena a = arena_create(1024);

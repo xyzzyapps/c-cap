@@ -2924,8 +2924,8 @@ maybe_newline:
         if (!is_d_lang_current(tcc_state)) {
             if (tok == TOK_MODULE || tok == TOK_CAST || tok == TOK_IMPORT || 
                 tok == TOK_THIS || tok == TOK_NULL || tok == TOK_DEFER || tok == TOK_FUNCTION || 
-                tok == TOK_ASMALIAS || tok == TOK_ATOMIC || tok == TOK_THREAD_LOCAL_DMM ||
-                tok == TOK_ALIGNOF_DMM || tok == TOK_ALIGNAS_DMM || tok == TOK_EXPORT ||
+                tok == TOK_ASMALIAS || tok == TOK_ATOMIC || tok == TOK_THREAD_LOCAL_CCAP ||
+                tok == TOK_ALIGNOF_CCAP || tok == TOK_ALIGNAS_CCAP || tok == TOK_EXPORT ||
                 tok == TOK_SHARED || tok == TOK_MOVE || tok == TOK_LAMBDA ||
                 tok == TOK_REFINED || tok == TOK_WHERE || tok == TOK_REF ||
                 tok == TOK_HAS_MEMBER || tok == TOK_IMPLEMENTS ||

@@ -1,5 +1,5 @@
 (* ========================================================================= *)
-(* EBNF Grammar Definition for DMM (BetterC Dialect of D)                    *)
+(* EBNF Grammar Definition for Ĉ (c cap) BetterC Dialect of D               *)
 (* For Syntax Highlighters and LSP Support                                   *)
 (* ========================================================================= *)
 
@@ -14,7 +14,7 @@ letter
 digit
     = "0" | "1" | ... | "9" ;
 
-(* Kebab-case identifiers supporting hyphens in DMM *)
+(* Kebab-case identifiers supporting hyphens in Ĉ *)
 identifier
     = letter { letter | digit | "-" }
     | "-" letter { letter | digit | "-" } ;
@@ -198,11 +198,11 @@ break_statement
 continue_statement
     = "continue" ";" ;
 
-(* D-style scope guard statement in DMM *)
+(* D-style scope guard statement in Ĉ *)
 defer_statement
     = "defer" statement ;
 
-(* Native BetterC assertions in DMM *)
+(* Native BetterC assertions in Ĉ *)
 assert_statement
     = "assert" "(" expression [ "," string_literal ] ")" ";" ;
 

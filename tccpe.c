@@ -986,8 +986,8 @@ static void pe_build_imports(struct pe_info *pe)
                         v = (ADDR3264)GetProcAddress(dllref->handle, ordinal?(char*)0+ordinal:name);
                     }
                     if (!v) {
-                        extern void *dmm_resolve_dynamic_symbol(const char *name);
-                        v = (ADDR3264)dmm_resolve_dynamic_symbol(name);
+                        extern void *ccap_resolve_dynamic_symbol(const char *name);
+                        v = (ADDR3264)ccap_resolve_dynamic_symbol(name);
                     }
                     if (!v)
                         tcc_error_noabort("could not resolve symbol '%s'", name);
@@ -1450,11 +1450,11 @@ static int pe_check_symbols(struct pe_info *pe)
                    break x86_64 call rel32 when the DLL is >2GB away. */
 #ifdef _WIN32
                 {
-                    extern void *dmm_resolve_dynamic_symbol(const char *name);
-                    extern const char *dmm_get_last_resolved_dll(void);
+                    extern void *ccap_resolve_dynamic_symbol(const char *name);
+                    extern const char *ccap_get_last_resolved_dll(void);
                     const char *export_name = (name[0] == '_') ? name + 1 : name;
-                    void *addr = dmm_resolve_dynamic_symbol(export_name);
-                    const char *dllname = dmm_get_last_resolved_dll();
+                    void *addr = ccap_resolve_dynamic_symbol(export_name);
+                    const char *dllname = ccap_get_last_resolved_dll();
                     if (addr && dllname) {
                         DLLReference *ref = tcc_add_dllref(s1, dllname, 0);
 #ifdef TCC_IS_NATIVE

@@ -20,6 +20,12 @@
   hard errors; immediate check for known capsules; deferred check for forward refs
 - [x] Layers: `layer ui;` / `layer ui: db, util;`; package from `module` first segment
 - [x] Source-relative import fallback
+- [x] Rebrand to Ĉ / c cap: executable `ccap.exe` + `libccap.dll`, targets
+  `ccap` / `libccap`, env `CCAP` / `CCAPROOT` / `CCAP_ARCH` / `CCAP_OS`,
+  `version()` ids `c_cap` / `C_CAP` / `ccap` / `CCAP` (legacy `dmm` / `DMM` kept),
+  leak wrappers `ccap_malloc`/`ccap_calloc`/`ccap_realloc`/`ccap_free`,
+  `import core.cap.arena`, literate fence tags `cap` / `ccap` / `c_cap`
+  (legacy `dmm` kept), grammar `doc/c_cap_grammar.ebnf`, Ĉ banners, docs
 - [x] Tests 107-120; runner passes `-I test-d`
 
 ## Known limitations (documented in doc/SPEC.md)

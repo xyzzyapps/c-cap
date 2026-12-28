@@ -29,15 +29,15 @@
 #include "tcctools.c"
 
 static const char help[] =
-    "DMM Compiler "TCC_VERSION" - Copyright (C) 2001-2006 Fabrice Bellard\n"
-    "Usage: dmm [options...] [-o outfile] [-c] infile(s)...\n"
-    "       dmm [options...] run infile (or --) [arguments...]\n"
+    "\xC4\x88 (c cap) compiler "TCC_VERSION" - Copyright (C) 2001-2006 Fabrice Bellard\n"
+    "Usage: ccap [options...] [-o outfile] [-c] infile(s)...\n"
+    "       ccap [options...] run infile (or --) [arguments...]\n"
     "General options:\n"
     "  -c           compile only - generate an object file\n"
     "  -o outfile   set output filename\n"
     "  run          run compiled source\n"
-    "  -fflag       set or reset (with 'no-' prefix) 'flag' (see dmm -hh)\n"
-    "  -Wwarning    set or reset (with 'no-' prefix) 'warning' (see dmm -hh)\n"
+    "  -fflag       set or reset (with 'no-' prefix) 'flag' (see ccap -hh)\n"
+    "  -Wwarning    set or reset (with 'no-' prefix) 'warning' (see ccap -hh)\n"
     "  -w           disable all warnings\n"
     "  -v --version show version\n"
     "  -vv          show search paths or loaded files\n"
@@ -59,7 +59,7 @@ static const char help[] =
     "  -rdynamic    export all global symbols to dynamic linker\n"
     "  -shared      generate a shared library/dll\n"
     "  -soname      set name for shared library to be used at runtime\n"
-    "  -Wl,-opt[=val]  set linker option (see dmm -hh)\n"
+    "  -Wl,-opt[=val]  set linker option (see ccap -hh)\n"
     "Debugger options:\n"
     "  -g           generate stab runtime debug info\n"
     "  -gdwarf[-x]  generate dwarf runtime debug info\n"
@@ -75,7 +75,7 @@ static const char help[] =
     "Misc. options:\n"
     "  -std=version define __STDC_VERSION__ according to version (c11/gnu11)\n"
     "  -x[c|a|b|n]  specify type of the next infile (C,ASM,BIN,NONE)\n"
-    "  -Bdir        set dmm's private include/library dir\n"
+    "  -Bdir        set ccap's private include/library dir\n"
     "  -M[M]D       generate make dependency file [ignore system files]\n"
     "  -M[M]        as above but no other output\n"
     "  -MF file     specify dependency file name\n"
@@ -83,16 +83,16 @@ static const char help[] =
     "  -m32/64      defer to i386/x86_64 cross compiler\n"
 #endif
     "Tools:\n"
-    "  create library  : dmm -ar [crstvx] lib [files]\n"
+    "  create library  : ccap -ar [crstvx] lib [files]\n"
 #ifdef TCC_TARGET_PE
-    "  create def file : dmm -impdef lib.dll [-v] [-o lib.def]\n"
+    "  create def file : ccap -impdef lib.dll [-v] [-o lib.def]\n"
 #endif
     "Discussion & bug reports:\n"
     "  https://lists.nongnu.org/mailman/listinfo/tinycc-devel\n"
     ;
 
 static const char help2[] =
-    "DMM Compiler "TCC_VERSION" - More Options\n"
+    "\xC4\x88 (c cap) compiler "TCC_VERSION" - More Options\n"
     "Special options:\n"
     "  -P -P1                        with -E: no/alternative #line output\n"
     "  -dD -dM                       with -E: output #define directives\n"
@@ -149,7 +149,7 @@ static const char help2[] =
     "  -subsystem=[console/windows]  set PE subsystem\n"
     "  -oformat=[pe-* binary]        set executable output format\n"
     "Predefined macros:\n"
-    "  dmm -E -dM - < nul\n"
+    "  ccap -E -dM - < nul\n"
 #else
     "  -rpath=                       set dynamic library search path\n"
     "  -enable-new-dtags             set DT_RUNPATH instead of DT_RPATH\n"
@@ -163,13 +163,13 @@ static const char help2[] =
     "  -oformat=[elf32/64-* binary]  set executable output format\n"
     "  -init= -fini= -Map= -as-needed -O -z= (ignored)\n"
     "Predefined macros:\n"
-    "  dmm -E -dM - < /dev/null\n"
+    "  ccap -E -dM - < /dev/null\n"
 #endif
     "See also the manual for more details.\n"
     ;
 
 static const char version[] =
-    "dmm version "TCC_VERSION
+    "\xC4\x88 (c cap) version "TCC_VERSION
 #ifdef TCC_GITHASH
     " "TCC_GITHASH
 #endif
@@ -298,15 +298,15 @@ int main(int argc, char **argv)
         if (strcmp(argv[1], "test") == 0) {
             return system("python scripts/run_ported_tests.py");
         } else if (strcmp(argv[1], "version") == 0) {
-            printf("dmm version %s\n", TCC_VERSION);
+            printf("\xC4\x88 (c cap) version %s\n", TCC_VERSION);
             return 0;
         } else if (strcmp(argv[1], "env") == 0) {
             char *goroot = getenv("GOROOT");
-            char *dmmroot = getenv("DMMROOT");
-            printf("DMMROOT=\"%s\"\n", dmmroot ? dmmroot : "");
+            char *ccaproot = getenv("CCAPROOT");
+            printf("CCAPROOT=\"%s\"\n", ccaproot ? ccaproot : "");
             printf("GOROOT=\"%s\"\n", goroot ? goroot : "");
-            printf("DMM_ARCH=\"x86_64\"\n");
-            printf("DMM_OS=\"%s\"\n",
+            printf("CCAP_ARCH=\"x86_64\"\n");
+            printf("CCAP_OS=\"%s\"\n",
 #ifdef TCC_TARGET_PE
                    "windows"
 #else

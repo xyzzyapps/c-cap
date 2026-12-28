@@ -2,7 +2,7 @@
 
 D is a modern, general-purpose systems programming language. The **BetterC** subset of D disables the garbage collector, RTTI, and class-based OOP so programs link with ordinary C libraries.
 
-`dmm` compiles this dialect from **`.rc`** files. Every example below is a complete program; copy it and run `dmm run file.rc`.
+`Ĉ` compiles this dialect from **`.rc`** files. Every example below is a complete program; copy it and run `ccap run file.rc`.
 
 See [SPEC.md](SPEC.md) for the language spec.
 
@@ -541,7 +541,7 @@ int main() {
 
 ## 17. Showcase
 
-Save as `tutorial.rc` and run `dmm run tutorial.rc`.
+Save as `tutorial.rc` and run `ccap run tutorial.rc`.
 
 ```d
 module tutorial_showcase;
@@ -606,12 +606,12 @@ int main() {
 ```powershell
 cmake -B build
 cmake --build build --config Release
-build/Release/dmm.exe run tutorial.rc
-build/Release/dmm.exe build tutorial.rc
+build/Release/ccap.exe run tutorial.rc
+build/Release/ccap.exe build tutorial.rc
 ```
 
 ```powershell
-dmm -trace run app.rc
-dmm -check-leaks run app.rc
-dmm -json-errors build app.rc
+ccap -trace run app.rc
+ccap -check-leaks run app.rc
+ccap -json-errors build app.rc
 ```
