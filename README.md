@@ -1,6 +1,6 @@
 # Ĉ — c cap
 
-**Ĉ** ("c cap", U+0108 LATIN CAPITAL LETTER C WITH CIRCUMFLEX) is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Ĉ is implemented as a TinyCC fork that compiles the `.rc` dialect (`.c` stays C).
+**Ĉ** is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Ĉ is implemented as a TinyCC fork that compiles the `.rc` dialect (`.c` stays C).
 
 **Start here:** [doc/TUTORIAL.md](doc/TUTORIAL.md)
 
