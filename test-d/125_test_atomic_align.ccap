@@ -1,0 +1,12 @@
+/* C11 keyword aliases: atomic, alignas, alignof */
+import core.stdc.stdio;
+
+alignas(16) int aligned_global = 3;
+
+int main() {
+    atomic int a = 5;
+    alignas(16) int x = 7;
+    printf("g=%d a=%d x=%d align_int=%d align_g=%d\n",
+           aligned_global, a, x, cast(int)alignof(int), cast(int)alignof(aligned_global));
+    return 0;
+}

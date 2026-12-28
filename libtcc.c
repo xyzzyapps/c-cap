@@ -1455,7 +1455,7 @@ static int guess_filetype(const char *filename)
             else if (!PATHCMP(ext, "c")
                      || !PATHCMP(ext, "h")
                      || !PATHCMP(ext, "i")
-                     || !PATHCMP(ext, "rc")
+                     || !PATHCMP(ext, "ccap")
                      || !PATHCMP(ext, "md"))
                 filetype = AFF_TYPE_C;
             else
@@ -1653,12 +1653,12 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
         s1->is_d_lang = 0;
         if (ext[0]) {
             ext++;
-            /* Dialect files use .rc; literate Markdown uses .md */
-            if (!PATHCMP(ext, "rc") || is_literate_file(filename))
+            /* Dialect files use .ccap; literate Markdown uses .md */
+            if (!PATHCMP(ext, "ccap") || is_literate_file(filename))
                 s1->is_d_lang = 1;
         }
         /* also accept suffix match (handles unusual path forms) */
-        if (!s1->is_d_lang && nlen >= 3 && !PATHCMP(filename + nlen - 3, ".rc"))
+        if (!s1->is_d_lang && nlen >= 5 && !PATHCMP(filename + nlen - 5, ".ccap"))
             s1->is_d_lang = 1;
     }
 

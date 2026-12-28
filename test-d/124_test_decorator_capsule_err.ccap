@@ -1,0 +1,3 @@
+/* removed @capsule decorator is rejected */
+@capsule
+fn main() -> int { return 0; }

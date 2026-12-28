@@ -1,10 +1,10 @@
 # Ĉ Language Specification
 
 **Version:** 1.0  
-**Tests:** `python scripts/run_ported_tests.py` (`000`–`121`)  
+**Tests:** `python scripts/run_ported_tests.py` (`000`–`125`)  
 **Kept alongside this spec:** [TUTORIAL.md](TUTORIAL.md), [c_cap_grammar.ebnf](c_cap_grammar.ebnf), [CodingStyle](CodingStyle)
 
-This is the language spec and feature audit for Ĉ ("c cap"), an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Dialect syntax is gated on `.rc`; `.c` stays C.
+This is the language spec and feature audit for Ĉ ("c cap"), an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Dialect syntax is gated on `.ccap`; `.c` stays C.
 
 ---
 
@@ -12,12 +12,12 @@ This is the language spec and feature audit for Ĉ ("c cap"), an experimental ex
 
 | Input | Mode |
 |-------|------|
-| `*.rc` | Dialect (`is_d_lang`) |
-| `*.md`, `*.rc.md` | Literate: fenced `rc` / `cap` / `ccap` / `c_cap` / `dmm` (legacy) / `betterc` / `d` |
+| `*.ccap` | Dialect (`is_d_lang`) |
+| `*.md`, `*.ccap.md` | Literate: fenced `ccap` / `cap` / `c_cap` / `betterc` / `d` (legacy `rc` / `dmm` accepted) |
 | `*.c` | Strict C (dialect keywords are identifiers) |
 | `*.d` | Not D source |
 
-`#` preprocessor directives are a compile error in dialect files. Use `import pkg.name;` → `import/pkg/name.rc` (idempotent); imports are also resolved relative to the importing file's directory.
+`#` preprocessor directives are a compile error in dialect files. Use `import pkg.name;` → `import/pkg/name.ccap` (idempotent); imports are also resolved relative to the importing file's directory.
 
 Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ }` not `[ ]`; pointer members use `->` not auto-deref `.`; `sizeof(x)` not `x.sizeof`; no `extern(C)` blocks (C ABI is default).
 
@@ -64,8 +64,8 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 | `T?` nullable | **Works** | `.value`, `!`; `080` |
 | `fnptr` | **Works** | `081` |
 | `move T*` | **Works** | transfer; use-after-move warnings; `087`, `096` |
-| `shared T*` | **Partial** | lexical warnings; `076` |
-| `atomic` / `thread_local` / `alignas` / `alignof` | **Recognized** | |
+| `shared T*` | **Partial** | borrow-conflict warnings; `076` |
+| `atomic` / `thread_local` / `alignas` / `alignof` | **Works** | C11 keyword aliases (`thread_local` native build only); `125` |
 | `class` | **Works** | synonym for `struct`; `092` |
 | `refined T Name where (pred)` | **Works** | `089`, `090` |
 | `invariant (pred)` in `struct` | **Works** | checked on field store / assign / param / return; `100`, `101` |
@@ -78,7 +78,8 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 
 | Feature | Status | Tests |
 |---------|--------|-------|
-| `assert(cond[, msg])` | **Works** | runtime check; `072` |
+| `assert(cond[, msg])` | **Works** | runtime panic; `122` |
+| `static_assert(cond[, msg])` | **Works** | `072` |
 | `defer` | **Works** | `061` |
 | `=>` shorthand | **Works** | `076` |
 | Nested functions + capture | **Works** | locals before def; `086` |
@@ -160,7 +161,7 @@ Colon-call vs labels / `?:` / `case 1:`: only when the receiver is a struct or p
 
 | Topic | Standard D | Ĉ |
 |-------|------------|-----|
-| Extension | `.d` | `.rc` |
+| Extension | `.d` | `.ccap` |
 | Pointer members | `p.x` auto-deref | `p->x` |
 | Array literals | `[1,2,3]` | `{1,2,3}` |
 | Methods `this` | instance, `this.field` | `Struct*`, `this->field` |
@@ -215,7 +216,7 @@ Known limits: invariants are not re-checked for field writes through pointers or
 
 ## 6. Capsular programming
 
-Capsular programming features are available in `.rc` dialect files:
+Capsular programming features are available in `.ccap` dialect files:
 
 - `fn` declarations: `[static] [inline] [extern] fn name[sockets](params) -> ret { ... }`,
   prototype `;`, shorthand `=> expr;`; omitted return type is `void`.
@@ -228,10 +229,10 @@ Capsular programming features are available in `.rc` dialect files:
 - `let name: Type = init;` / `let name = init;` (defaults to `int`), also in
   `for` initialisers.
 - `cast<T>(expr)` in addition to `cast(T)expr`.
-- Decorators before a declaration: `@export` (export attribute), `@capsule`
-  (marker, accepted), `@wasi("module", "name")` (accepted; no wasm codegen),
-  `@import("name")` inlines `lib/name.rc` (searched in the source dir, cwd,
-  `$CCAPROOT`, include paths; deduplicated).
+- Decorators before a declaration: `@export` (export attribute; no arguments)
+  and `@import("name")`, which inlines `lib/name.ccap` (searched in the source
+  dir, cwd, `$CCAPROOT`, include paths; deduplicated). Unknown decorators are
+  rejected.
 - `module a.b.c;` sets the package to the first component (`a`).
 - Layers: `layer ui;` or `layer ui: db, util;` declares the file's layer and the
   layers it may call (same package; direct dependencies only). A file without a
@@ -262,7 +263,7 @@ Tests: `107`–`113`.
 Single-pass, no IR/AST dump:
 
 ```
-.rc → tccpp.c (next) → tccgen.c (decl/block/unary/postfix)
+.ccap → tccpp.c (next) → tccgen.c (decl/block/unary/postfix)
      → targets/*/ *-gen.c → tccpe.c / tccelf.c
 ```
 
@@ -274,7 +275,7 @@ Single-pass, no IR/AST dump:
 | Parser | `tccgen.c` |
 | PE undeclared | `tccelf.c`, `tccpe.c` |
 | CLI | `tcc.c` |
-| Imports | `import/core/stdc/*.rc` |
+| Imports | `import/core/stdc/*.ccap` |
 
 `vtop` is the operand stack (`SValue`: type, register, constant/local). Backends: `targets/x86_64`, `i386`, `arm`, `arm64`.
 
@@ -292,7 +293,7 @@ Slice lexer: `parse_num` must not swallow `..` (`0..3`). Anonymous slice structs
 
 ```
 python scripts/run_ported_tests.py
-# 119 passed (000–121; skip 059/064/066/067 examples)
+# 123 passed (000–125; skip 059/064/066/067 examples)
 ```
 
 | Tests | Area |
@@ -312,3 +313,6 @@ python scripts/run_ported_tests.py
 | `107`–`113` | Capsular programming: syntax, sockets, layers, violations, decorators |
 | `114`–`120` | conditionals in structs, contract/assert errors, void out, no-refine invariants |
 | `121` | literate `cap` fence, rebrand `version()` identifiers |
+| `122` | runtime `assert` failure message |
+| `123`–`124` | removed `@wasi` / `@capsule` decorators rejected |
+| `125` | `atomic`, `alignas`, `alignof` C11 aliases |

@@ -1845,7 +1845,7 @@ ST_FUNC void preprocess(int is_bof)
     Sym *s;
 
     if (is_d_lang_current(s1)) {
-        tcc_error("C preprocessor directives are disabled in RC source files");
+        tcc_error("C preprocessor directives are disabled in .ccap source files");
     }
 
 

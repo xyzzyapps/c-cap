@@ -157,6 +157,10 @@ core_tests = [
     "119_test_assert_toplevel_err",
     "120_test_inline_contract_err",
     "121_test_cap_literate",
+    "122_test_assert_fail",
+    "123_test_decorator_wasi_err",
+    "124_test_decorator_capsule_err",
+    "125_test_atomic_align",
 ]
 
 
@@ -175,9 +179,9 @@ def normalize_output(text):
     return '\n'.join(lines)
 
 for test in core_tests:
-    d_file = os.path.join(d_tests_dir, test + ".rc")
+    d_file = os.path.join(d_tests_dir, test + ".ccap")
     if not os.path.exists(d_file):
-        d_file = os.path.join(d_tests_dir, test + ".rc.md")
+        d_file = os.path.join(d_tests_dir, test + ".ccap.md")
     if not os.path.exists(d_file):
         d_file = os.path.join(d_tests_dir, test + ".md")
     expect_file = os.path.join(expect_dir, test + ".expect")

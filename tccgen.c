@@ -493,7 +493,7 @@ static void gen_yaml_print_type(CType *type, int indent, const char *name, Sym *
                         vpushv(vtop);
                         vpushi(ss->enum_val);
                         gen_op(TOK_NE);
-                        int label_diff = gvtst(1, 0);
+                        int label_diff = gvtst(0, 0);
                         
                         snprintf(fmt, sizeof(fmt), "%s %s\n", elem_prefix, get_tok_str(ss->v, NULL));
                         vpushsym(&func_old_type, print_sym);
@@ -519,7 +519,7 @@ static void gen_yaml_print_type(CType *type, int indent, const char *name, Sym *
                     }
                     if (is_str) {
                         vpushv(vtop);
-                        int label_null = gvtst(0, 0);
+                        int label_null = gvtst(1, 0);
                         
                         vpushsym(&func_old_type, print_sym);
                         snprintf(fmt, sizeof(fmt), "%s %%s\n", elem_prefix);
@@ -583,7 +583,7 @@ static void gen_yaml_print_type(CType *type, int indent, const char *name, Sym *
             vpushv(vtop);
             vpushi(ss->enum_val);
             gen_op(TOK_NE);
-            int label_diff = gvtst(1, 0);
+            int label_diff = gvtst(0, 0);
             
             snprintf(fmt, sizeof(fmt), "%s%s: %s\n", indent_str, name, get_tok_str(ss->v, NULL));
             vpushsym(&func_old_type, print_sym);
@@ -642,7 +642,7 @@ static void gen_yaml_print_type(CType *type, int indent, const char *name, Sym *
         }
         if (is_str) {
             vpushv(vtop);
-            int label_null = gvtst(0, 0);
+            int label_null = gvtst(1, 0);
             
             vpushsym(&func_old_type, print_sym);
             snprintf(fmt, sizeof(fmt), "%s%s: %%s\n", indent_str, name);
@@ -8075,7 +8075,7 @@ static CType make_slice_type(CType *element_type) {
 
 /* ------------------------------------------------------------------------- */
 /* CapsuleC support: fn syntax, socket blocks, socket-call syntax, layers and
-   the capsular constraint.  Active in dialect (.rc) files only. */
+   the capsular constraint.  Active in dialect (.ccap) files only. */
 
 typedef struct CcapFileMeta {
     char *filename;
@@ -8466,20 +8466,7 @@ static void ccap_parse_sock_args(void)
         tcc_error("expected '(' after socket arguments");
 }
 
-/* skip a balanced parenthesized group; tok is '(' on entry */
-static void ccap_skip_balanced_parens(void)
-{
-    int depth = 0;
-    do {
-        if (tok == '(')
-            depth++;
-        else if (tok == ')')
-            depth--;
-        next();
-    } while (depth > 0 && tok != TOK_EOF);
-}
-
-/* Inline @import("name") -> lib/name.rc. Returns 1 if imported. */
+/* Inline @import("name") -> lib/name.ccap. Returns 1 if imported. */
 static int ccap_do_lib_import(const char *name, int l)
 {
     char path[1024];
@@ -8492,7 +8479,7 @@ static int ccap_do_lib_import(const char *name, int l)
             return 1;
     dynarray_add(&tcc_state->loaded_modules, &tcc_state->nb_loaded_modules, tcc_strdup(key));
 
-    /* 1: <dir of current file>/lib/name.rc */
+    /* 1: <dir of current file>/lib/name.ccap */
     if (file && file->filename) {
         const char *fn = file->filename;
         const char *slash = strrchr(fn, '/');
@@ -8501,30 +8488,30 @@ static int ccap_do_lib_import(const char *name, int l)
             slash = bslash;
         if (slash) {
             int dlen = (int)(slash - fn);
-            snprintf(path, sizeof path, "%.*s/lib/%s.rc", dlen, fn, name);
+            snprintf(path, sizeof path, "%.*s/lib/%s.ccap", dlen, fn, name);
         } else {
-            snprintf(path, sizeof path, "lib/%s.rc", name);
+            snprintf(path, sizeof path, "lib/%s.ccap", name);
         }
         fd = open(path, O_RDONLY | O_BINARY);
     }
     if (fd < 0) {
-        snprintf(path, sizeof path, "lib/%s.rc", name);
+        snprintf(path, sizeof path, "lib/%s.ccap", name);
         fd = open(path, O_RDONLY | O_BINARY);
     }
     if (fd < 0) {
         char *ccaproot = getenv("CCAPROOT");
         if (ccaproot) {
-            snprintf(path, sizeof path, "%s/lib/%s.rc", ccaproot, name);
+            snprintf(path, sizeof path, "%s/lib/%s.ccap", ccaproot, name);
             fd = open(path, O_RDONLY | O_BINARY);
         }
     }
     if (fd < 0) {
         for (i = 0; i < tcc_state->nb_include_paths; i++) {
-            snprintf(path, sizeof path, "%s/lib/%s.rc", tcc_state->include_paths[i], name);
+            snprintf(path, sizeof path, "%s/lib/%s.ccap", tcc_state->include_paths[i], name);
             fd = open(path, O_RDONLY | O_BINARY);
             if (fd >= 0)
                 break;
-            snprintf(path, sizeof path, "%s/%s.rc", tcc_state->include_paths[i], name);
+            snprintf(path, sizeof path, "%s/%s.ccap", tcc_state->include_paths[i], name);
             fd = open(path, O_RDONLY | O_BINARY);
             if (fd >= 0)
                 break;
@@ -8544,8 +8531,9 @@ static int ccap_do_lib_import(const char *name, int l)
     return 1;
 }
 
-/* Parse decorators (@export, @capsule, @wasi(...), @import("x")) at decl level.
-   Returns 1 if an @import was handled (caller returns 0). */
+/* Parse decorators (@export, @import("x")) at decl level.
+   Unknown decorators are rejected. Returns 1 if an @import was handled
+   (caller then returns 0). */
 static int ccap_parse_decorators(int l)
 {
     int need_export = 0;
@@ -8558,7 +8546,9 @@ static int ccap_parse_decorators(int l)
         next();
         if (!strcmp(dname, "import")) {
             char namebuf[256];
-            skip('(');
+            if (tok != '(')
+                tcc_error("@import expects (\"name\")");
+            next();
             if (tok != TOK_STR)
                 tcc_error("@import expects a string literal");
             {
@@ -8572,12 +8562,14 @@ static int ccap_parse_decorators(int l)
             if (tok != ')')
                 expect(")");
             return ccap_do_lib_import(namebuf, l);
-        } else if (!strcmp(dname, "export")) {
-            need_export = 1;
         }
-        /* @capsule / @wasi(...) / unknown: accepted; skip optional args */
-        if (tok == '(')
-            ccap_skip_balanced_parens();
+        if (!strcmp(dname, "export")) {
+            if (tok == '(')
+                tcc_error("decorator '@export' takes no arguments");
+            need_export = 1;
+            continue;
+        }
+        tcc_error("unknown decorator '@%s'", dname);
     }
     if (need_export)
         ccap_pending_export = 1;
@@ -13939,7 +13931,7 @@ static int decl(int l)
                     *p_rel++ = mod_name[i];
                 }
             }
-            strcpy(p_rel, ".rc");
+            strcpy(p_rel, ".ccap");
 
             /* Look up the import file */
             fd = -1;

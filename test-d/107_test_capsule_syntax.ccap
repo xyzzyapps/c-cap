@@ -1,18 +1,22 @@
-/* CapsuleC syntax in .rc: fn, ->, =>, let, cast<T>, fn ptr type */
+/* CapsuleC syntax in .ccap: fn, ->, =>, let, cast<T>, fn ptr type */
 import core.stdc.stdio;
 
 fn add(int a, int b) -> int => a + b;
 
 fn twice(int x) -> int { return x * 2; }
+fn forward(int x) -> int;
 
-@capsule
 @export
 fn main() -> int {
     let n: int = add(3, 4);
     let pi: float = 3.9;
     let k: int = cast<int>(pi);
+    let u = 5;
     fn(int) -> int f = twice;
     let r: int = f(n);
-    printf("n=%d k=%d r=%d\n", n, k, r);
+    let p: int = forward(n);
+    printf("n=%d k=%d r=%d u=%d p=%d\n", n, k, r, u, p);
     return 0;
 }
+
+fn forward(int x) -> int { return x + 1; }

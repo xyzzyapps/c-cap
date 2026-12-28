@@ -87,7 +87,7 @@ os.makedirs(d_tests_dir, exist_ok=True)
 
 for test in core_tests:
     c_path = os.path.join(c_tests_dir, test + ".c")
-    d_path = os.path.join(d_tests_dir, test + ".rc")
+    d_path = os.path.join(d_tests_dir, test + ".ccap")
     
     if os.path.exists(c_path):
         with open(c_path, "r", encoding="utf-8") as f:

@@ -1,8 +1,8 @@
 # Learn Ĉ (c cap) in Y Minutes
 
-Ĉ ("c cap") is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types, contracts, move-linearity, and `defer`. This encapsulation model is called **capsular programming**. It is implemented as a TinyCC fork that compiles **`.rc`** dialect files (`.c` stays C); dialect files have no preprocessor.
+Ĉ ("c cap") is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types, contracts, move-linearity, and `defer`. This encapsulation model is called **capsular programming**. It is implemented as a TinyCC fork that compiles **`.ccap`** dialect files (`.c` stays C); dialect files have no preprocessor.
 
-Every example below is a complete program; copy it and run `ccap run file.rc`.
+Every example below is a complete program; copy it and run `ccap run file.ccap`.
 
 See [SPEC.md](SPEC.md) for the language spec.
 
@@ -38,7 +38,7 @@ See [SPEC.md](SPEC.md) for the language spec.
 
 `//`, `/* */`, and nested `/+ +/` comments.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -59,9 +59,9 @@ int main() {
 
 ## 2. Modules and imports
 
-No `#` preprocessor in `.rc` files. `import pkg.name;` loads `import/pkg/name.rc` once (also searched relative to the importing file). `module a.b.c;` sets the package to `a` for layer checks.
+No `#` preprocessor in `.ccap` files. `import pkg.name;` loads `import/pkg/name.ccap` once (also searched relative to the importing file). `module a.b.c;` sets the package to `a` for layer checks.
 
-```rc
+```ccap
 module my.custom.app;
 
 import core.stdc.stdio;
@@ -83,7 +83,7 @@ int main() {
 - `auto x = e` infers the type from the initializer.
 - Kebab-case: `a-b` is `a_b`; `-foo` is `_foo`. Subtraction still needs spaces: `a - b`.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -105,7 +105,7 @@ int main() {
 
 Trailing `;` after `struct` / `class` / `enum` is optional.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 struct Point {
@@ -128,7 +128,7 @@ int main() {
 
 Use `cast(T) expr`. C-style `(T) expr` is an error. The generic form `cast<T>(expr)` is also accepted. Compound literals: `cast(struct Point){10, 20}`.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 struct Point {
@@ -153,7 +153,7 @@ A slice `T[]` is `{ length, ptr }`. Slice with `arr[start..end]`. Bounds checks 
 
 `shared T*` is a mutable borrow; `T*` is read-only. Two `shared` pointers to the same local warn.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -180,7 +180,7 @@ int main() {
 
 `assert(cond)` and `assert(cond, "msg")`. Switch on an enum without every `case` (and without `default`) warns.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 enum Color {
@@ -217,7 +217,7 @@ int main() {
 
 `r"..."` keeps backslashes. `q{...}`, `q"..."`, `q|...|` are heredocs.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -236,7 +236,7 @@ int main() {
 
 ## 8. `asmalias`, `export`, `=>`
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int add(int a, int b) {
@@ -264,7 +264,7 @@ int main() {
 
 On Windows, undeclared calls resolve from system DLLs. Default return type is `int`; use `cast(T)` to coerce.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -286,7 +286,7 @@ Methods mangle to `Struct_name(Struct *this, ...)`. Inside the body use `this->f
 - `class` is `struct`. Out-of-line: `Ret Class::name(Args) { ... }`.
 - Operators: `operator_plus` and `` a `+ b ``.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 class Point {
@@ -318,7 +318,7 @@ int main() {
 
 Inline methods and colon UFCS on `fnptr` fields:
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 struct Rectangle {
@@ -343,7 +343,7 @@ int main() {
 }
 ```
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 struct Stack {
@@ -380,7 +380,7 @@ int main() {
 }
 ```
 
-~~~~rc
+~~~~ccap
 import core.stdc.stdio;
 
 struct Vector {
@@ -413,7 +413,7 @@ int main() {
 
 Runs at the end of the enclosing block (including `return` / `break`).
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -433,7 +433,7 @@ int main() {
 
 `T?`, compare with `null`, unwrap with `.value` or postfix `!`.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -457,7 +457,7 @@ int main() {
 
 Locals declared **before** the nested function are captured. Recursion works.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int sum_to(int n) {
@@ -486,7 +486,7 @@ int main() {
 
 Move-linearity warnings report use of a moved value and moving a value twice; reassigning the pointer clears the mark.
 
-```rc
+```ccap
 import core.stdc.stdio;
 import core.stdc.stdlib;
 
@@ -506,7 +506,7 @@ int main() {
 
 Parameters must be typed. Capture follows nested-function rules.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 int main() {
@@ -528,7 +528,7 @@ int main() {
 
 Predicates are checked at runtime; ABI is the base type. `-no-refine-check` disables runtime refinement and struct-invariant checks.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 refined int Pos where (this > 0);
@@ -550,7 +550,7 @@ int main() {
 
 `static if (expr)` folds a compile-time constant expression. Both support `else`, `else static if`, and `else version` chains, statements or declarations, and struct members.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 version = demo_feature;
@@ -584,7 +584,7 @@ Function contracts attach `in` and `out (result)` blocks before the body; their 
 
 A struct `invariant (pred)` is checked on field stores, assignment, parameter passing, and returns. `-no-refine-check` disables runtime checks for refined types and struct invariants.
 
-```rc
+```ccap
 import core.stdc.stdio;
 
 struct Range {
@@ -619,9 +619,9 @@ int main() {
 - Sockets are named `fn`-pointer parameters: `fn compute[log: fn(int), op: fn(int) -> int](int x) -> int`. Pass them at the call site with `compute[my_log, dbl](5)`.
 - A function with no socket block is a **leaf** and is callable by name anywhere. A capsule (function with sockets) is callable by name only from the same layer, from a layer that lists its layer as a dependency (`layer ui: db, util;`), or through a socket / function-pointer parameter. Otherwise the compiler reports a `Capsule Violation`. Packages come from `module a.b.c;` (package `a`); layers are compared within a package.
 - `let name: T = init;` / `let name = init;` declares a local variable (`for` initialisers too), and `cast<T>(x)` is a generic cast.
-- Decorators: `@export`, `@capsule`, `@wasi("module", "name")` (accepted, no WASM output), and `@import("lib")` (inlines `lib/lib.rc`).
+- Decorators: `@export` (no arguments) and `@import("lib")` (inlines `lib/lib.ccap`). Unknown decorators are rejected.
 
-```rc
+```ccap
 module tutorial.capsular;
 layer app;
 
@@ -635,7 +635,6 @@ fn compute[log: fn(int), op: fn(int) -> int](int x) -> int {
     return op(x);
 }
 
-@capsule
 @export
 fn main() -> int {
     let n: int = compute[my_log, dbl](5);
@@ -649,9 +648,9 @@ fn main() -> int {
 
 ## 20. Showcase
 
-Save as `tutorial.rc` and run `ccap run tutorial.rc`.
+Save as `tutorial.ccap` and run `ccap run tutorial.ccap`.
 
-```rc
+```ccap
 module tutorial_showcase;
 
 import core.stdc.stdio;
@@ -714,15 +713,15 @@ int main() {
 ```powershell
 cmake -B build
 cmake --build build --config Release
-build/Release/ccap.exe run tutorial.rc
-build/Release/ccap.exe build tutorial.rc
+build/Release/ccap.exe run tutorial.ccap
+build/Release/ccap.exe build tutorial.ccap
 ```
 
 ```powershell
-ccap -trace run app.rc
-ccap -check-leaks run app.rc
-ccap -json-errors build app.rc
-ccap -version=demo_feature run app.rc
-ccap -no-refine-check run app.rc
+ccap -trace run app.ccap
+ccap -check-leaks run app.ccap
+ccap -json-errors build app.ccap
+ccap -version=demo_feature run app.ccap
+ccap -no-refine-check run app.ccap
 ccap test
 ```

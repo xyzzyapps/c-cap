@@ -1,0 +1,5 @@
+/* runtime assert failure aborts with the message */
+int main() {
+    assert(0, "runtime boom");
+    return 0;
+}

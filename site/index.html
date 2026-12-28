@@ -14,9 +14,8 @@
 
   <header class="site-header">
     <nav class="nav container" aria-label="Main navigation">
-      <a class="brand" href="#top">
+      <a class="brand" href="#top" aria-label="Ĉ home">
         <img src="logo.svg" width="40" height="40" alt="">
-        <span class="brand-name">Ĉ <span class="brand-sub">c cap</span></span>
       </a>
       <button class="nav-toggle" type="button" aria-expanded="false" aria-controls="nav-links" aria-label="Toggle navigation">
         <span></span><span></span><span></span>
@@ -45,7 +44,7 @@
         </div>
         <ul class="hero-tags" aria-label="Key traits">
           <li>No preprocessor</li>
-          <li>Single <code>.rc</code> dialect</li>
+          <li>Single <code>.ccap</code> dialect</li>
           <li>C ABI</li>
           <li>TinyCC fork</li>
         </ul>
@@ -55,7 +54,7 @@
         <div class="code-card hero-code">
           <div class="code-head">
             <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-            <span class="code-file">capsule.rc</span>
+            <span class="code-file">capsule.ccap</span>
             <button class="copy-btn" type="button" data-copy>Copy</button>
           </div>
           <pre><code class="js-code">module app.ui;
@@ -71,7 +70,6 @@ fn compute[log: fn(int), op: fn(int) -> int](int x) -> int {
     return op(x);
 }
 
-@capsule
 @export
 fn main() -> int {
     let n: int = compute[print_log, dbl](5);
@@ -84,10 +82,10 @@ fn main() -> int {
     </section>
 
     <section class="stats container" aria-label="Project facts">
-      <div class="stat"><strong>119</strong><span>tests passing</span></div>
+      <div class="stat"><strong>123</strong><span>tests passing</span></div>
       <div class="stat"><strong>0</strong><span>preprocessor directives</span></div>
       <div class="stat"><strong>4</strong><span>target architectures</span></div>
-      <div class="stat"><strong>.rc</strong><span>one dialect extension</span></div>
+      <div class="stat"><strong>.ccap</strong><span>one dialect extension</span></div>
       <div class="stat"><strong>C ABI</strong><span>no GC, no RTTI</span></div>
     </section>
 
@@ -169,13 +167,10 @@ layer ui: db, util;
 
         <article class="feature-card reveal" data-cat="capsular">
           <div class="card-top"><span class="card-tag">Capsular</span></div>
-          <h3>Decorators &amp; @import</h3>
-          <p>Attach linkage and platform metadata, or inline a library module by name with <code>@import</code>.</p>
+          <h3>Decorators: @export &amp; @import</h3>
+          <p>Mark declarations for export with <code>@export</code> or inline a library module by name with <code>@import</code>. Unknown decorators are rejected.</p>
           <pre><code class="js-code">@import("mylib")
-@wasi("wasi_unstable", "fd_write")
-fn host_write(int fd, int iov, int iovcnt, int nwritten) -> int;
 
-@capsule
 @export
 fn main() -> int { /* ... */ }</code></pre>
         </article>
@@ -322,7 +317,7 @@ int my-var = 50;</code></pre>
         <article class="feature-card reveal" data-cat="modules">
           <div class="card-top"><span class="card-tag">Modules</span></div>
           <h3>Modules, imports &amp; literate files</h3>
-          <p>No preprocessor: <code>#</code> directives are rejected. <code>import pkg.name;</code> loads <code>import/pkg/name.rc</code> once (also relative to the importing file). Literate Markdown with <code>rc</code>, <code>cap</code>, or <code>ccap</code> fences works too.</p>
+          <p>No preprocessor: <code>#</code> directives are rejected. <code>import pkg.name;</code> loads <code>import/pkg/name.ccap</code> once (also relative to the importing file). Literate Markdown with <code>ccap</code>, <code>cap</code>, or <code>c_cap</code> fences works too (legacy <code>rc</code> and <code>dmm</code> accepted).</p>
           <pre><code class="js-code">import core.stdc.stdio;
 import my.pkg.name;
 
@@ -342,10 +337,10 @@ uint t = GetTickCount();   // resolved dynamically</code></pre>
           <div class="card-top"><span class="card-tag">Tooling</span></div>
           <h3>CLI &amp; diagnostics</h3>
           <p><code>ccap build</code>, <code>run</code>, and <code>compile</code> with line tracing, leak checks, JSON diagnostics, version flags, and a test runner shortcut.</p>
-          <pre><code class="js-code">$ ccap run hello.rc
-$ ccap -trace run app.rc
-$ ccap -check-leaks run app.rc
-$ ccap -version=demo_feature run app.rc
+          <pre><code class="js-code">$ ccap run hello.ccap
+$ ccap -trace run app.ccap
+$ ccap -check-leaks run app.ccap
+$ ccap -version=demo_feature run app.ccap
 $ ccap test</code></pre>
         </article>
 
@@ -355,14 +350,14 @@ $ ccap test</code></pre>
           <p>A TinyCC fork with C ABI and no GC or RTTI. CMake targets cover x86_64, i386, arm, and arm64; platform output covers WIN32, ELF, and MACHO, with MSVC and gcc/Ninja builds.</p>
           <pre><code class="js-code">cmake -B build
 cmake --build build --config Release
-build/Release/ccap.exe run examples/064_ex1.rc</code></pre>
+build/Release/ccap.exe run examples/064_ex1.ccap</code></pre>
         </article>
       </div>
 
       <aside class="limits reveal" aria-label="Current limits">
         <div>
           <h3>Partial &amp; recognized</h3>
-          <p><code>shared T*</code> emits lexical warnings; <code>atomic</code>, <code>thread_local</code>, <code>alignas</code>, and <code>alignof</code> are recognized; <code>@wasi</code> is accepted without WASM code generation; <code>-no-refine-check</code> disables runtime refinement and struct-invariant checks.</p>
+          <p><code>shared T*</code> emits borrow-conflict warnings; <code>atomic</code>, <code>thread_local</code>, <code>alignas</code>, and <code>alignof</code> are C11 keyword aliases (<code>thread_local</code> requires a native build, not <code>run</code>); <code>-no-refine-check</code> disables runtime refinement and struct-invariant checks.</p>
         </div>
         <div>
           <h3>Not implemented yet</h3>
@@ -423,10 +418,10 @@ build/Release/ccap.exe run examples/064_ex1.rc</code></pre>
 
           <div class="scenario-panel is-active" role="tabpanel" data-scenario-panel="allowed">
             <div class="code-head">
-              <span class="code-file">app/ui.rc</span>
+              <span class="code-file">app/ui.ccap</span>
               <button class="copy-btn" type="button" data-copy>Copy</button>
             </div>
-            <pre><code class="js-code">// app/ui.rc  (package app)
+            <pre><code class="js-code">// app/ui.ccap  (package app)
 module app.ui;
 layer ui: db;
 
@@ -443,7 +438,7 @@ fn render(int x) -> int {
 
           <div class="scenario-panel" role="tabpanel" data-scenario-panel="socket" hidden>
             <div class="code-head">
-              <span class="code-file">app/sockets.rc</span>
+              <span class="code-file">app/sockets.ccap</span>
               <button class="copy-btn" type="button" data-copy>Copy</button>
             </div>
             <pre><code class="js-code">fn outer[log: fn(int), inner: fn(fn(int), int) -> int](int x) -> int {
@@ -463,10 +458,10 @@ outer[my_log, inner_impl](1);</code></pre>
 
           <div class="scenario-panel" role="tabpanel" data-scenario-panel="violation" hidden>
             <div class="code-head">
-              <span class="code-file">app/ui2.rc</span>
+              <span class="code-file">app/ui2.ccap</span>
               <button class="copy-btn" type="button" data-copy>Copy</button>
             </div>
-            <pre><code class="js-code">// app/ui2.rc  (package app)
+            <pre><code class="js-code">// app/ui2.ccap  (package app)
 module app.ui2;
 layer ui2;              // no dependency on db
 
@@ -494,7 +489,7 @@ fn render(int x) -> int {
         <div class="code-card reveal">
           <div class="code-head">
             <span class="window-dots" aria-hidden="true"><span></span><span></span><span></span></span>
-            <span class="code-file">safety.rc</span>
+            <span class="code-file">safety.ccap</span>
             <button class="copy-btn" type="button" data-copy>Copy</button>
           </div>
           <pre><code class="js-code">refined int Pos where (this > 0);
@@ -554,7 +549,7 @@ int main() {
       <div class="section-head reveal">
         <p class="section-tag">Code gallery</p>
         <h2>Small programs, full power.</h2>
-        <p>Four complete programs from the tutorial. Every example on this page is ordinary <code>.rc</code> source built with <code>ccap</code>.</p>
+        <p>Four complete programs from the tutorial. Every example on this page is ordinary <code>.ccap</code> source built with <code>ccap</code>.</p>
       </div>
 
       <div class="code-gallery reveal">
@@ -567,7 +562,7 @@ int main() {
 
         <div class="gallery-panel is-active" role="tabpanel" data-gallery-panel="capsule">
           <div class="code-head">
-            <span class="code-file">capsule.rc</span>
+            <span class="code-file">capsule.ccap</span>
             <button class="copy-btn" type="button" data-copy>Copy</button>
           </div>
           <pre><code class="js-code">module tutorial.capsular;
@@ -583,7 +578,6 @@ fn compute[log: fn(int), op: fn(int) -> int](int x) -> int {
     return op(x);
 }
 
-@capsule
 @export
 fn main() -> int {
     let n: int = compute[my_log, dbl](5);
@@ -596,7 +590,7 @@ fn main() -> int {
 
         <div class="gallery-panel" role="tabpanel" data-gallery-panel="safety" hidden>
           <div class="code-head">
-            <span class="code-file">safety.rc</span>
+            <span class="code-file">safety.ccap</span>
             <button class="copy-btn" type="button" data-copy>Copy</button>
           </div>
           <pre><code class="js-code">import core.stdc.stdio;
@@ -632,7 +626,7 @@ int main() {
 
         <div class="gallery-panel" role="tabpanel" data-gallery-panel="methods" hidden>
           <div class="code-head">
-            <span class="code-file">methods.rc</span>
+            <span class="code-file">methods.ccap</span>
             <button class="copy-btn" type="button" data-copy>Copy</button>
           </div>
           <pre><code class="js-code">import core.stdc.stdio;
@@ -667,7 +661,7 @@ int main() {
 
         <div class="gallery-panel" role="tabpanel" data-gallery-panel="conditionals" hidden>
           <div class="code-head">
-            <span class="code-file">conditionals.rc</span>
+            <span class="code-file">conditionals.ccap</span>
             <button class="copy-btn" type="button" data-copy>Copy</button>
           </div>
           <pre><code class="js-code">import core.stdc.stdio;
@@ -714,13 +708,13 @@ int main() {
           </div>
           <pre><code class="terminal-code"><span class="prompt">$</span> ccap version
 Ĉ (c cap) version 1.0
-<span class="prompt">$</span> ccap run hello.rc
+<span class="prompt">$</span> ccap run hello.ccap
 hello from c cap
-<span class="prompt">$</span> ccap -trace run app.rc
-<span class="prompt">$</span> ccap -check-leaks run app.rc
-<span class="prompt">$</span> ccap -json-errors build app.rc
-<span class="prompt">$</span> ccap -version=demo_feature run app.rc
-<span class="prompt">$</span> ccap -no-refine-check run app.rc
+<span class="prompt">$</span> ccap -trace run app.ccap
+<span class="prompt">$</span> ccap -check-leaks run app.ccap
+<span class="prompt">$</span> ccap -json-errors build app.ccap
+<span class="prompt">$</span> ccap -version=demo_feature run app.ccap
+<span class="prompt">$</span> ccap -no-refine-check run app.ccap
 <span class="prompt">$</span> ccap test</code></pre>
           <div class="flag-row">
             <span><code>-trace</code></span>
@@ -741,7 +735,7 @@ hello from c cap
 cd c-cap
 cmake -B build
 cmake --build build --config Release
-build/Release/ccap.exe run examples/064_ex1.rc</code></pre>
+build/Release/ccap.exe run examples/064_ex1.ccap</code></pre>
           <p class="quickstart-note">With a gcc/Ninja build the binary lands at <code>build/ccap.exe</code>. CMake options select <code>x86_64</code>, <code>i386</code>, <code>arm64</code>, or <code>arm</code> and <code>WIN32</code>, <code>ELF</code>, or <code>MACHO</code>.</p>
           <div class="doc-links">
             <a class="doc-link" href="https://github.com/xyzzyapps/c-cap/blob/master/README.md" target="_blank" rel="noopener">

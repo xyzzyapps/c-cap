@@ -1,8 +1,8 @@
-﻿21:
+21:
   code: "int a = 5;"
   vars:
     a: 5
-    c: First
+    c: Second
     p:
       x: 1
       y: 2
@@ -10,8 +10,8 @@
       pt:
         x: 1
         y: 2
-      ch: First
-      name: null
+      ch: Second
+      name: ccap
     arr:
       - 100
       - 200

@@ -1,0 +1,2 @@
+switch on enum 'Color' is not exhaustive: missing case 'Blue'
+borrow conflict on 'val2': cannot have both mutable and read-only references (has 2 mutable, 0 read-only)

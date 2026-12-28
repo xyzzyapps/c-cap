@@ -2,7 +2,12 @@
 
 ## Completed (current batch)
 
-- [x] Single dialect extension `.rc` (replaces `.dmm` and `.rfc`); literate `.md` kept
+- [x] Single dialect extension `.ccap` (previously `.rc`; replaces `.dmm` and `.rfc`); literate `.md` kept
+- [x] Audit: removed no-op `@capsule` / `@wasi` decorators (unknown decorators
+  now rejected), fixed `-trace` enum / string struct-field output, verified
+  warning assertions (076), split runtime `assert` vs `static_assert` coverage,
+  added `atomic` / `alignas` / `alignof` test, decorator rejection tests
+  (tests 122-125; 123 total)
 - [x] Audit fixes 1-8:
   - version / static if inside struct bodies
   - else static if / else version chains
@@ -15,7 +20,7 @@
 - [x] Capsular programming syntax: `fn` decls (`[static|inline|extern] fn name[sockets](...) -> ret`,
   prototypes, `=>`), socket blocks, `fn(...) -> ret` types, socket calls
   `callee[sock1, sock2](args)`, `let`, `cast<T>(x)`, decorators
-  (`@export`, `@capsule`, `@wasi`, `@import("lib")`)
+  (`@export`, `@import("lib")`)
 - [x] Capsular constraint validation with `Capsule Violation` errors; socket-count
   hard errors; immediate check for known capsules; deferred check for forward refs
 - [x] Layers: `layer ui;` / `layer ui: db, util;`; package from `module` first segment
@@ -26,7 +31,7 @@
   leak wrappers `ccap_malloc`/`ccap_calloc`/`ccap_realloc`/`ccap_free`,
   `import core.cap.arena`, literate fence tags `cap` / `ccap` / `c_cap`
   (legacy `dmm` kept), grammar `doc/c_cap_grammar.ebnf`, Ĉ banners, docs
-- [x] Tests 107-120; runner passes `-I test-d`
+- [x] Tests 107-125; runner passes `-I test-d` (123 tests total)
 
 ## Known limitations (documented in doc/SPEC.md)
 
@@ -34,6 +39,5 @@
 - Struct invariants are not rechecked on pointer / `this->` field writes until
   the next boundary check (return, pass, copy, cast).
 - `move` on struct values is not supported.
-- `@wasi` is parsed and accepted; no wasm attributes are emitted.
 - Capsular programming exotic types (`_BitInt`, `_Decimal*`, `_Complex`, `_Imaginary`,
   `constexpr`) are not supported.

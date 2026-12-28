@@ -1,0 +1,3 @@
+/* removed @wasi decorator is rejected */
+@wasi("wasi_unstable", "fd_write")
+fn main() -> int { return 0; }

@@ -757,7 +757,7 @@ struct TCCState {
     unsigned char reverse_funcargs; /* if true, evaluate last function arg first */
     unsigned char gnu89_inline; /* treat 'extern inline' like 'static inline' */
     unsigned char unwind_tables; /* create eh_frame section */
-    unsigned char is_d_lang; /* if true, compile as D BetterC language dialect */
+    unsigned char is_d_lang; /* if true, compile as the Ĉ (.ccap) dialect */
     unsigned char do_refine_check; /* if true, emit refined-type runtime checks */
     unsigned char json_errors; /* if true, output compilation errors in JSON format */
     unsigned char trace_yaml; /* if true, output structured YAML runtime tracing */
@@ -1370,10 +1370,12 @@ static inline int is_d_lang_current(TCCState *s) {
     if (!s || !s->is_d_lang) return 0;
     if (!file || !file->filename) return 0;
     int len = strlen(file->filename);
-    /* The dialect extension (.rc) */
-    if (len >= 3 && file->filename[len - 3] == '.' &&
-        (file->filename[len - 2] == 'r' || file->filename[len - 2] == 'R') &&
-        (file->filename[len - 1] == 'c' || file->filename[len - 1] == 'C')) {
+    /* The dialect extension (.ccap) */
+    if (len >= 5 && file->filename[len - 5] == '.' &&
+        (file->filename[len - 4] == 'c' || file->filename[len - 4] == 'C') &&
+        (file->filename[len - 3] == 'c' || file->filename[len - 3] == 'C') &&
+        (file->filename[len - 2] == 'a' || file->filename[len - 2] == 'A') &&
+        (file->filename[len - 1] == 'p' || file->filename[len - 1] == 'P')) {
         return 1;
     }
     /* Literate Markdown (.md) */

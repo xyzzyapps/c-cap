@@ -303,7 +303,7 @@ cast_compound_literal
     = "cast" "(" type ")" "{" argument_list "}" ;
 
 (* --- Capsular programming additions (section 6 of SPEC.md) --- *)
-decorator      = "@" identifier [ "(" [ argument_list ] ")" ] ;
+decorator      = "@export" | "@import" "(" string_literal ")" ;
 fn_decl        = { decorator } [ "static" | "inline" | "extern" ] "fn" identifier
                  [ "[" socket_list "]" ] [ "(" [ parameter_list ] ")" ] [ "->" type ]
                  ( block_statement | "=>" expression ";" | ";" ) ;

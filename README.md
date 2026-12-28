@@ -4,7 +4,7 @@
 
 # Ĉ — c cap
 
-**Ĉ** is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types, contracts, move-linearity, and `defer` cleanup. Dialect files have no preprocessor (`#` directives are rejected); modules are imported with `import pkg.name;`. This encapsulation model is called **capsular programming**. Ĉ is implemented as a TinyCC fork that compiles the `.rc` dialect (`.c` stays C).
+**Ĉ** is an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types, contracts, move-linearity, and `defer` cleanup. Dialect files have no preprocessor (`#` directives are rejected); modules are imported with `import pkg.name;`. This encapsulation model is called **capsular programming**. Ĉ is implemented as a TinyCC fork that compiles the `.ccap` dialect (`.c` stays C).
 
 **Start here:** [doc/TUTORIAL.md](doc/TUTORIAL.md)
 
@@ -23,21 +23,21 @@ Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/c_cap_grammar.ebnf](d
 - `version (X)` / `static if (expr)`, `-version=Name`, move-linearity warnings, `-no-refine-check`
 - function contracts (`in` / `out (result)`) and runtime `assert`
 - Capsular programming: `fn name[sockets](params) -> ret`, `fn(...) -> ret` types,
-  `callee[sock1, sock2](args)`, `let`, `cast<T>(x)`, decorators (`@export`, `@capsule`,
-  `@wasi`, `@import("lib")`), capsular constraint validation and package layers
-  (`layer ui: db, util;`)
+  `callee[sock1, sock2](args)`, `let`, `cast<T>(x)`, decorators (`@export`,
+  `@import("lib")`; unknown decorators are rejected), capsular constraint
+  validation and package layers (`layer ui: db, util;`)
 
 ## Build and run
 
 ```powershell
 cmake -B build
 cmake --build build --config Release
-build/Release/ccap.exe run examples/064_ex1.rc
+build/Release/ccap.exe run examples/064_ex1.ccap
 ```
 
 ```powershell
-ccap build file.rc
-ccap run file.rc
+ccap build file.ccap
+ccap run file.ccap
 ```
 
 Tests: `python scripts/run_ported_tests.py`
