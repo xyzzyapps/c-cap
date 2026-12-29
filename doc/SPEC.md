@@ -1,8 +1,9 @@
 # Ĉ Language Specification
 
 **Version:** 1.0  
-**Tests:** `python scripts/run_ported_tests.py` (`000`–`125`)  
+**Tests:** `python scripts/run_ported_tests.py` (`000`–`125`), `python scripts/run_omni_tests.py` (omni debugger)
 **Kept alongside this spec:** [TUTORIAL.md](TUTORIAL.md), [c_cap_grammar.ebnf](c_cap_grammar.ebnf), [CodingStyle](CodingStyle)
+
 
 This is the language spec and feature audit for Ĉ ("c cap"), an experimental extension to C that aims at supporting strong encapsulation in C along with refinement types and contracts. This encapsulation model is called **capsular programming**. Dialect syntax is gated on `.ccap`; `.c` stays C.
 
@@ -110,6 +111,7 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 | `-trace` | **Works** | `078` |
 | `-check-leaks` | **Works** | `079` |
 | `-no-refine-check` | **Works** | disables refined-type runtime checks |
+| `ccap omni file.ccap` / `omni-view dir` | **Works** | omniscient timeline viewer; bundle in `<stem>.omni/`; `-omni-out`, `-omni-no-open` |
 | DLL search beyond CWD | **Works** | exe dir + `PATH` (PE) |
 | CMake x86_64 / i386 / arm / arm64 | **Works** | WIN32 / ELF / MACHO |
 
@@ -276,6 +278,9 @@ Single-pass, no IR/AST dump:
 | PE undeclared | `tccelf.c`, `tccpe.c` |
 | CLI | `tcc.c` |
 | Imports | `import/core/stdc/*.ccap` |
+| Omni metadata/instrumentation | `tccgen.c` (`OmniCtx`, `omni_emit_line`, `omni_run_begin/end`) |
+| Omni runtime helper | `libtcc.c` (`omni_helper_code`, compiled into the JIT state) |
+| Omni viewer bundle | `omni/` (`index.html`, `style.css`, `model.js`, `app.js`) |
 
 `vtop` is the operand stack (`SValue`: type, register, constant/local). Backends: `targets/x86_64`, `i386`, `arm`, `arm64`.
 
@@ -289,11 +294,202 @@ Slice lexer: `parse_num` must not swallow `..` (`0..3`). Anonymous slice structs
 
 ---
 
-## 8. Tests
+## 8. Omniscient debugger
+
+`ccap omni` implements an ODB-style history-logging omniscient debugger for
+run-mode `.ccap` programs. The program runs once; line events, call frames,
+typed local snapshots (stored as per-variable history lists) and stdout/stderr
+output are recorded into a viewer bundle. A static HTML/CSS/JS viewer then
+navigates the recorded timeline forward and backward without re-execution.
+
+### CLI
+
+```
+ccap [options...] omni infile [program args...]
+ccap omni-view dir
+```
+
+| Option | Meaning |
+|--------|---------|
+| `-omni-out dir` | write the viewer bundle to `dir` (default `<stem>.omni` in cwd) |
+| `-omni-no-open` | record without opening the browser (`CCAP_OMNI_NO_OPEN=1` also suppresses opening) |
+| `omni-view dir` | open an existing bundle's `index.html` in the browser |
+
+Options may appear before or after the `omni` word but before the input file
+(the usual TinyCC `run`-style parsing; tokens after the file are program args).
+`ccap omni` forces `TCC_OUTPUT_MEMORY` (JIT run mode). Tests: `test-omni/`
+fixtures and selected `test-d/` programs run by `python scripts/run_omni_tests.py`.
+
+### Pipeline
+
+```
+.ccap source
+  → tccgen.c: omni_emit_line / enter / leave metadata + generated __omni_* calls
+  → libtcc.c: omni_helper_code compiled into the same TCC JIT state (do_omni off
+              while compiling the helper so it is never instrumented)
+  → tccrun.c: tcc_run() calls omni_run_begin() before entering main, then
+              omni_run_end(exit_code) after main returns or __rt_exit longjmps
+  → bundle directory: index.html + style.css + model.js + app.js (copied from
+              omni/), meta.js (compiler metadata + embedded source text),
+              events.js (runtime event log + exit code)
+  → viewer: model.js builds timeline/frame/value histories; app.js renders UI
+```
+
+`omni_run_begin()` writes `meta.js`, copies assets, resolves the helper symbol
+`__omni_set_path` and passes the events path to the helper. `omni_run_end()`
+resolves `__omni_finish`, calls it with the exit status reported by `tcc_run`
+(covering normal return, `return N`, `exit()` and runtime `assert` failures),
+then prints the bundle location and optionally opens the browser. If the
+viewer assets are missing, `ccap` reports an error before running the program.
+
+### Instrumentation semantics
+
+For each instrumented `.ccap` / literate source function (`gen_function`):
+
+- `__omni_enter(fn_id)` is emitted after the prolog/parameter setup, before
+  in-contracts and the body. `__omni_leave(fn_id)` is emitted before epilog /
+  return-value register setup (and at the void epilog), so it never clobbers
+  return registers. Every normal return/fallthrough path balances
+  enter/leave; abnormal termination (panic/`exit`/hard crash) ends the recorded
+  trace without unwinding the active frames.
+- Line events use **pre-execution state** for expression statements, `if` /
+  `while` / `for` / `do` / `switch` header evaluations, `return`, `assert`,
+  `break`, `continue`, `goto`, `defer` and `asm`: the event is generated before
+  the statement's expression/condition, so output or calls in that statement
+  appear *after* its line event in the timeline. Loop-header events are emitted
+  at the loop back-edge label, so each condition check (including the final
+  failed check) emits an event.
+- Declaration events are emitted after the declaration's initializer (and after
+  the symbol is on the local stack), so the newly declared variable and its
+  initialized value are visible on that line. Consecutive declarations each
+  emit their own event using the line captured before their declarator.
+  An uninitialized local shows its current (indeterminate) bytes on its
+  declaration event.
+- `__omni_line(site_id)` opens a line event; the compiler then emits
+  `__omni_val(var_id, &var, capture_size)` for every active local/parameter
+  (declaration order) and `__omni_end_line()`. Active variables are collected
+  from the current function's `local_stack` (stopping at `cur_base`), excluding
+  static/extern/typedef/VLA/function/void symbols and other non-variables.
+- Refined types are resolved to their base storage type for snapshots. Arrays,
+  structs and pointers are captured as raw target bytes; capture length is
+  capped at 512 bytes per variable (runtime also caps at 1024).
+- Function identifiers are contiguous metadata indices; variable IDs are
+  globally unique; each static instrumentation point gets one `site` with the
+  active variable IDs at that point. Loop sites are reused across iterations.
+
+### Runtime helper and trace format
+
+`omni_helper_code` (compiled as C into the JIT state) provides:
+
+- Frame stack (`__omni_enter` / `__omni_leave` with monotonic frame IDs),
+  line event writer, per-`(frame, var)` byte cache that emits only changed
+  variable values, JSON string escaping, and `__omni_finish(code)`.
+- stdout/stderr wrappers for `printf`, `fprintf`, `puts`, `putchar`, `fputs`
+  and `fputc`. Each call formats the output, records an output event tagged
+  with stream id 1 (stdout) or 2 (stderr), then forwards it to the real stream
+  via `fwrite`. Calls to streams other than stdout/stderr are forwarded without
+  recording; `fwrite` and raw OS writes are not intercepted.
+- The helper writes `events.js` incrementally using `fwrite` (no `printf`),
+  starting with `window.__CCAP_OMNI_EVENTS__ = [`; `__omni_finish(code)` closes
+  the array and writes `window.__CCAP_OMNI_EXIT__ = code;`.
+
+`meta.js` defines `window.__CCAP_OMNI_META__`:
+
+```json
+{
+  "format": "ccap-omni-v1",
+  "program": "stem",
+  "files": [{"path": "...", "text": "original source text"}],
+  "functions": [{"name": "main", "file": 0, "line": 15}],
+  "vars": [
+    {"name": "p", "fn": 0, "size": 8, "capture": 8,
+     "type": {"kind": "struct", "name": "Point", "size": 8,
+              "fields": [{"name": "x", "offset": 0, "type": {"kind": "int", "size": 4, "signed": 1}}]}}
+  ],
+  "sites": [{"fn": 0, "file": 0, "line": 17, "vars": [3, 4]}]
+}
+```
+
+Type kinds emitted: `int` (with `size`, `signed`), `char`, `bool`, `float`,
+`double`, `enum` (with `values`), `ptr`, `array` (`len`, `elem`), `struct` /
+`union` (field `offset`, optional `bit_offset`/`bit_size`, nested `type`) and
+`opaque` fallback. `files[].text` is the original source (for literate `.md`,
+the Markdown with fences; line numbers map to original Markdown lines).
+`events.js` defines `window.__CCAP_OMNI_EVENTS__` as an array of:
+
+```json
+{"k":"enter","fn":0,"fr":1}
+{"k":"line","fr":1,"site":2,"vars":[[3,"00000000"]]}
+{"k":"out","s":1,"x":"i=0 total=0\n"}
+{"k":"leave","fn":0,"fr":1}
+```
+
+`vars` is the delta list of changed variables for that frame at that line
+(hex little-endian raw bytes; omitted values are unchanged from earlier history).
+`k:"line"` and `k:"out"` are visible timeline steps; `enter`/`leave` are hidden
+and only reconstruct the call stack. Runtime frame IDs monotonically increase,
+so recursive calls have distinct histories.
+
+### Viewer model and UI
+
+`omni/model.js` is a pure JS layer (also exported for Node tests):
+
+- Builds `steps` containing only line and output events; each step stores a
+  stack snapshot of `{frameId, fn, siteId}` (top last) and the current site.
+- Maintains `varHistory["frame:varId"]` arrays of `{step, hex}` entries from
+  line-event deltas; `getValueHex` / `getFrameVars` use binary search for the
+  latest entry with `step <= requestedStep`, giving O(log n) state-at-time
+  reconstruction and instant backward stepping.
+- Maps active variables per frame from the frame's last executed site `vars`
+  list, formats values with the type descriptors (integer, unsigned, char,
+  bool, float/double, enum name, pointer `null`/`0x...`, array, struct/union,
+  bitfields, opacity/truncation fallback), exposes value histories,
+  `collectOutput(step, filter)` for stdout/stderr console reconstruction, and
+  line-index lookup for jumping from source lines.
+- `omni/app.js` renders the header/exit badge, toolbar (first/prev/next/last,
+  prev/next line, prev/next output, slider, keyboard shortcuts), trace list
+  with line/output filters, source tabs and line highlighting/executed shading,
+  clickable call stack and variable inspector with value-history jumps, and a
+  console pane with All/stdout/stderr filters. `omni/style.css` is the light
+  retro theme. Assets are copied into the build output by CMake; `ccap` locates
+  them via `CCAPROOT/omni`, the compiler lib path, or `./omni`.
+
+### Known limitations (omni v1)
+
+- Run-mode JIT programs only; no standalone `-o` executable recording.
+- Only `.ccap` and literate `.md` user code is instrumented; `.c` sources and
+  system/library internals are not.
+- Line/statement granularity; subexpressions and intra-line changes are not
+  separate events. Case/default label lines without statements do not emit a
+  separate line event. Declarations emit after initialization (so a call in an
+  initializer runs before the declaration's line event).
+- Locals and parameters only: no globals, heap object fields, pointer-target
+  dereference, or thread IDs; single-threaded recording assumption.
+- Output capture covers common stdio calls listed above; direct `fwrite`, raw
+  OS writes (`write`/`WriteFile`) and library-internal output are not captured.
+- Variable snapshots are capped at 512 bytes (runtime 1024); VLA/unbounded
+  arrays are skipped. Uninitialized locals show indeterminate bytes at their
+  declaration event.
+- Trace runtime performs allocations and file I/O, which can perturb native
+  heap layout/addresses (e.g. allocators relying on in-place `realloc`);
+  program behavior under instrumentation can differ from an uninstrumented run.
+- A hard crash or `_exit` before `__omni_finish` can leave `events.js` without
+  its closing `];`/exit code. There is no event-count/trace-size cap yet; viewer
+  trace list rendering is not virtualized.
+- Browser auto-open uses the platform shell (`cmd /c start`, `open`,
+  `xdg-open`); `-omni-no-open`/`CCAP_OMNI_NO_OPEN` disables it.
+
+---
+
+## 9. Tests
 
 ```
 python scripts/run_ported_tests.py
 # 123 passed (000–125; skip 059/064/066/067 examples)
+
+python scripts/run_omni_tests.py
+# 7 passed: omni/basic, recursion, exit_code, assert_fail, defer_contracts,
+#           literate, recursion_and_nested (requires Node for model checks)
 ```
 
 | Tests | Area |

@@ -20,6 +20,10 @@
 
 #define USING_GLOBALS
 #include "tcc.h"
+#ifndef _WIN32
+# include <sys/stat.h>
+# include <sys/types.h>
+#endif
 
 /********************************************************/
 /* global variables */
@@ -759,6 +763,803 @@ static void emit_yaml_else_trace(int line_num) {
     vpushsym(&func_old_type, print_sym);
     push_string_constant(trace_str);
     gfunc_call(1);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Omniscient debugger: compiler-side metadata and event instrumentation.    */
+
+#define OMNI_CAPTURE_MAX 512
+
+typedef struct OmniFile {
+    char *path;
+} OmniFile;
+
+typedef struct OmniFunc {
+    char *name;
+    int file;
+    int line;
+} OmniFunc;
+
+typedef struct OmniVarInfo {
+    int fn;
+    char *name;
+    char *type_json;
+    int size;
+    int capture_size;
+} OmniVarInfo;
+
+typedef struct OmniSite {
+    int fn;
+    int file;
+    int line;
+    int nb_vars;
+    int *vars;
+} OmniSite;
+
+typedef struct OmniVarRef {
+    Sym *sym;
+    int var_id;
+    int size;
+    int capture_size;
+} OmniVarRef;
+
+struct OmniCtx {
+    int nb_files;
+    OmniFile *files;
+    int nb_funcs;
+    OmniFunc *funcs;
+    int nb_vars;
+    OmniVarInfo *vars;
+    int nb_sites;
+    OmniSite *sites;
+    int cur_fn;
+    Sym *cur_base;
+    OmniVarRef *var_refs;
+    int nb_var_refs;
+    int cap_var_refs;
+    char *run_outdir;
+};
+
+static struct OmniCtx *omni_ctx_get(TCCState *s1)
+{
+    if (!s1)
+        return NULL;
+    if (!s1->omni)
+        s1->omni = tcc_mallocz(sizeof(struct OmniCtx));
+    return s1->omni;
+}
+
+ST_FUNC void omni_ctx_free(TCCState *s1)
+{
+    struct OmniCtx *ctx;
+    int i;
+    if (!s1 || !s1->omni)
+        return;
+    ctx = s1->omni;
+    for (i = 0; i < ctx->nb_files; i++)
+        tcc_free(ctx->files[i].path);
+    tcc_free(ctx->files);
+    for (i = 0; i < ctx->nb_funcs; i++)
+        tcc_free(ctx->funcs[i].name);
+    tcc_free(ctx->funcs);
+    for (i = 0; i < ctx->nb_vars; i++) {
+        tcc_free(ctx->vars[i].name);
+        tcc_free(ctx->vars[i].type_json);
+    }
+    tcc_free(ctx->vars);
+    for (i = 0; i < ctx->nb_sites; i++)
+        tcc_free(ctx->sites[i].vars);
+    tcc_free(ctx->sites);
+    tcc_free(ctx->var_refs);
+    tcc_free(ctx->run_outdir);
+    tcc_free(ctx);
+    s1->omni = NULL;
+}
+
+static void omni_json_str(CString *cs, const char *s, int len)
+{
+    int i;
+    cstr_ccat(cs, '"');
+    if (!s)
+        s = "";
+    if (len < 0)
+        len = (int)strlen(s);
+    for (i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        switch (c) {
+        case '"': cstr_cat(cs, "\\\"", 2); break;
+        case '\\': cstr_cat(cs, "\\\\", 2); break;
+        case '\n': cstr_cat(cs, "\\n", 2); break;
+        case '\r': cstr_cat(cs, "\\r", 2); break;
+        case '\t': cstr_cat(cs, "\\t", 2); break;
+        default:
+            if (c < 0x20)
+                cstr_printf(cs, "\\u%04x", c);
+            else
+                cstr_ccat(cs, c);
+            break;
+        }
+    }
+    cstr_ccat(cs, '"');
+}
+
+static void omni_type_json(CString *cs, CType *type, int depth);
+static void omni_type_json(CString *cs, CType *type, int depth)
+{
+    CType t;
+    int bt, size, align, signed_flag;
+
+    if (!type || depth > 12) {
+        cstr_cat(cs, "{\"kind\":\"opaque\"}", -1);
+        return;
+    }
+    t = *type;
+    if (is_refined_type(&t))
+        t = refined_base_type(&t);
+    size = type_size(&t, &align);
+    if (size < 0)
+        size = 0;
+    if (t.t & VT_VLA) {
+        cstr_printf(cs, "{\"kind\":\"opaque\",\"size\":%d}", size);
+        return;
+    }
+    if (t.t & VT_ARRAY) {
+        CType elem;
+        int len = (t.ref && t.ref->c >= 0) ? t.ref->c : -1;
+        if (len < 0 || !t.ref) {
+            cstr_printf(cs, "{\"kind\":\"opaque\",\"size\":%d}", size);
+            return;
+        }
+        elem = *pointed_type(&t);
+        cstr_printf(cs, "{\"kind\":\"array\",\"len\":%d,\"size\":%d,\"elem\":",
+                    len, size);
+        omni_type_json(cs, &elem, depth + 1);
+        cstr_ccat(cs, '}');
+        return;
+    }
+    bt = t.t & VT_BTYPE;
+    signed_flag = !(t.t & VT_UNSIGNED);
+    if (IS_ENUM(t.t)) {
+        Sym *ss;
+        int v = (t.ref && t.ref->v) ? (t.ref->v & ~(SYM_STRUCT | SYM_FIELD)) : 0;
+        const char *name = (v >= TOK_IDENT) ? get_tok_str(v, NULL) : "";
+        int first = 1;
+        cstr_cat(cs, "{\"kind\":\"enum\",\"name\":", -1);
+        omni_json_str(cs, name, -1);
+        cstr_printf(cs, ",\"size\":%d,\"signed\":%d,\"values\":[",
+                    size, signed_flag);
+        ss = t.ref ? t.ref->next : NULL;
+        while (ss) {
+            int ev = ss->v & ~(SYM_STRUCT | SYM_FIELD);
+            if (ev >= TOK_IDENT) {
+                if (!first)
+                    cstr_ccat(cs, ',');
+                first = 0;
+                cstr_cat(cs, "{\"name\":", -1);
+                omni_json_str(cs, get_tok_str(ev, NULL), -1);
+                cstr_printf(cs, ",\"value\":%lld}", ss->enum_val);
+            }
+            ss = ss->next;
+        }
+        cstr_cat(cs, "]}", -1);
+        return;
+    }
+    switch (bt) {
+    case VT_BYTE:
+        cstr_printf(cs, "{\"kind\":\"char\",\"size\":%d,\"signed\":%d}",
+                    size ? size : 1, signed_flag);
+        break;
+    case VT_BOOL:
+        cstr_printf(cs, "{\"kind\":\"bool\",\"size\":%d}", size ? size : 1);
+        break;
+    case VT_SHORT:
+    case VT_INT:
+    case VT_LLONG:
+        cstr_printf(cs, "{\"kind\":\"int\",\"size\":%d,\"signed\":%d}",
+                    size, signed_flag);
+        break;
+    case VT_FLOAT:
+        cstr_printf(cs, "{\"kind\":\"float\",\"size\":%d}", size ? size : 4);
+        break;
+    case VT_DOUBLE:
+        cstr_printf(cs, "{\"kind\":\"double\",\"size\":%d}", size ? size : 8);
+        break;
+    case VT_PTR:
+        cstr_printf(cs, "{\"kind\":\"ptr\",\"size\":%d}",
+                    size ? size : (int)PTR_SIZE);
+        break;
+    case VT_STRUCT: {
+        Sym *ss;
+        int v = (t.ref && t.ref->v) ? (t.ref->v & ~(SYM_STRUCT | SYM_FIELD)) : 0;
+        const char *name = (v >= TOK_IDENT) ? get_tok_str(v, NULL) : "";
+        int first = 1;
+        cstr_printf(cs, "{\"kind\":\"%s\",\"name\":",
+                    IS_UNION(t.t) ? "union" : "struct");
+        omni_json_str(cs, name, -1);
+        cstr_printf(cs, ",\"size\":%d,\"fields\":[", size);
+        ss = t.ref ? t.ref->next : NULL;
+        while (ss) {
+            int fv = ss->v & ~SYM_FIELD;
+            if (fv >= TOK_UIDENT) {
+                if (!first)
+                    cstr_ccat(cs, ',');
+                first = 0;
+                cstr_cat(cs, "{\"name\":", -1);
+                omni_json_str(cs, get_tok_str(fv, NULL), -1);
+                cstr_printf(cs, ",\"offset\":%d", ss->c);
+                if (ss->type.t & VT_BITFIELD)
+                    cstr_printf(cs, ",\"bit_offset\":%d,\"bit_size\":%d",
+                                BIT_POS(ss->type.t), BIT_SIZE(ss->type.t));
+                cstr_cat(cs, ",\"type\":", -1);
+                omni_type_json(cs, &ss->type, depth + 1);
+                cstr_ccat(cs, '}');
+            }
+            ss = ss->next;
+        }
+        cstr_cat(cs, "]}", -1);
+        break;
+    }
+    default:
+        cstr_printf(cs, "{\"kind\":\"opaque\",\"size\":%d}", size);
+        break;
+    }
+}
+
+static int omni_file_id(TCCState *s1, BufferedFile *f)
+{
+    struct OmniCtx *ctx = omni_ctx_get(s1);
+    const char *path = "";
+    int i;
+    if (f) {
+        if (f->true_filename && f->true_filename[0])
+            path = f->true_filename;
+        else if (f->filename[0])
+            path = f->filename;
+    }
+    if (!path[0])
+        path = "<unknown>";
+    for (i = 0; i < ctx->nb_files; i++) {
+        if (!strcmp(ctx->files[i].path, path))
+            return i;
+    }
+    ctx->files = tcc_realloc(ctx->files, (ctx->nb_files + 1) * sizeof(OmniFile));
+    ctx->files[ctx->nb_files].path = tcc_strdup(path);
+    return ctx->nb_files++;
+}
+
+static int omni_begin_fn_codegen(TCCState *s1, Sym *sym, Sym *base)
+{
+    struct OmniCtx *ctx;
+    int id, file_id;
+    if (!s1 || !s1->do_omni || !is_d_lang_current(s1))
+        return -1;
+    ctx = omni_ctx_get(s1);
+    file_id = omni_file_id(s1, file);
+    ctx->cur_fn = ctx->nb_funcs;
+    ctx->cur_base = base;
+    ctx->nb_var_refs = 0;
+    id = ctx->nb_funcs++;
+    ctx->funcs = tcc_realloc(ctx->funcs, ctx->nb_funcs * sizeof(OmniFunc));
+    memset(&ctx->funcs[id], 0, sizeof(OmniFunc));
+    ctx->funcs[id].name = tcc_strdup(get_tok_str(sym->v, NULL));
+    ctx->funcs[id].file = file_id;
+    ctx->funcs[id].line = (file && file->line_num > 0) ? file->line_num : 0;
+    return id;
+}
+
+static int omni_register_var_meta(TCCState *s1, const char *name,
+                                  CType *type, int size, int capture_size)
+{
+    struct OmniCtx *ctx = omni_ctx_get(s1);
+    CString tj;
+    int id = ctx->nb_vars++;
+    cstr_new(&tj);
+    omni_type_json(&tj, type, 0);
+    cstr_ccat(&tj, 0);
+    ctx->vars = tcc_realloc(ctx->vars, ctx->nb_vars * sizeof(OmniVarInfo));
+    memset(&ctx->vars[id], 0, sizeof(OmniVarInfo));
+    ctx->vars[id].fn = ctx->cur_fn;
+    ctx->vars[id].name = tcc_strdup(name);
+    ctx->vars[id].type_json = tcc_strdup(tj.data);
+    ctx->vars[id].size = size;
+    ctx->vars[id].capture_size = capture_size;
+    cstr_free(&tj);
+    return id;
+}
+
+static OmniVarRef *omni_ref_for_sym(TCCState *s1, Sym *sym,
+                                    CType *type, int size)
+{
+    struct OmniCtx *ctx = omni_ctx_get(s1);
+    OmniVarRef *r;
+    int i;
+    for (i = 0; i < ctx->nb_var_refs; i++) {
+        if (ctx->var_refs[i].sym == sym)
+            return &ctx->var_refs[i];
+    }
+    if (ctx->nb_var_refs == ctx->cap_var_refs) {
+        ctx->cap_var_refs = ctx->cap_var_refs ? ctx->cap_var_refs * 2 : 16;
+        ctx->var_refs = tcc_realloc(ctx->var_refs,
+                                    ctx->cap_var_refs * sizeof(OmniVarRef));
+    }
+    r = &ctx->var_refs[ctx->nb_var_refs++];
+    r->sym = sym;
+    r->size = size;
+    r->capture_size = size > OMNI_CAPTURE_MAX ? OMNI_CAPTURE_MAX : size;
+    r->var_id = omni_register_var_meta(s1,
+                    get_tok_str(sym->v & ~SYM_FIELD, NULL),
+                    type, size, r->capture_size);
+    return r;
+}
+
+static int omni_register_site(TCCState *s1, int fn, int file_id, int line,
+                              int *ids, int nb_ids)
+{
+    struct OmniCtx *ctx = omni_ctx_get(s1);
+    int id = ctx->nb_sites++;
+    ctx->sites = tcc_realloc(ctx->sites, ctx->nb_sites * sizeof(OmniSite));
+    memset(&ctx->sites[id], 0, sizeof(OmniSite));
+    ctx->sites[id].fn = fn;
+    ctx->sites[id].file = file_id;
+    ctx->sites[id].line = line;
+    ctx->sites[id].nb_vars = nb_ids;
+    if (nb_ids > 0) {
+        ctx->sites[id].vars = tcc_malloc(nb_ids * sizeof(int));
+        memcpy(ctx->sites[id].vars, ids, nb_ids * sizeof(int));
+    }
+    return id;
+}
+
+static Sym *omni_helper_sym(const char *name)
+{
+    int tokv = tok_alloc((char *)name, (int)strlen(name))->tok;
+    Sym *s = sym_find(tokv);
+    if (!s)
+        s = external_helper_sym(tokv);
+    return s;
+}
+
+static void omni_call_int(const char *name, int arg)
+{
+    Sym *fn = omni_helper_sym(name);
+    vpushsym(&func_old_type, fn);
+    vpushi(arg);
+    gfunc_call(1);
+}
+
+static void omni_call_0(const char *name)
+{
+    Sym *fn = omni_helper_sym(name);
+    vpushsym(&func_old_type, fn);
+    gfunc_call(0);
+}
+
+typedef struct OmniActive {
+    Sym *sym;
+    CType type;
+    int size;
+    int capture;
+    int var_id;
+} OmniActive;
+
+static void omni_emit_line(int line_num)
+{
+    TCCState *s1 = tcc_state;
+    struct OmniCtx *ctx;
+    OmniActive *act = NULL;
+    int *ids = NULL;
+    int nb = 0, cap = 0, i, file_id, site_id;
+    Sym *s;
+
+    if (!s1 || !s1->do_omni || nocode_wanted)
+        return;
+    if (!is_d_lang_current(s1))
+        return;
+    ctx = s1->omni;
+    if (!ctx || ctx->cur_fn < 0)
+        return;
+
+    for (s = local_stack; s && s != ctx->cur_base; s = s->prev) {
+        CType t;
+        int size, align, bt, v;
+        if (s->v & (SYM_STRUCT | SYM_FIELD))
+            continue;
+        v = s->v;
+        if (v < TOK_UIDENT)
+            continue;
+        if ((s->r & VT_VALMASK) == VT_CONST)
+            continue;
+        if (s->type.t & (VT_STATIC | VT_TYPEDEF | VT_VLA))
+            continue;
+        t = s->type;
+        if (is_refined_type(&t))
+            t = refined_base_type(&t);
+        bt = t.t & VT_BTYPE;
+        if (bt == VT_FUNC || bt == VT_VOID)
+            continue;
+        if ((t.t & VT_ARRAY) && !t.ref)
+            continue;
+        size = type_size(&t, &align);
+        if (size <= 0)
+            continue;
+        if (nb == cap) {
+            cap = cap ? cap * 2 : 16;
+            act = tcc_realloc(act, cap * sizeof(OmniActive));
+        }
+        memset(&act[nb], 0, sizeof(OmniActive));
+        act[nb].sym = s;
+        act[nb].type = t;
+        act[nb].size = size;
+        nb++;
+    }
+
+    if (nb > 1) {
+        OmniActive tmp;
+        for (i = 0; i < nb / 2; i++) {
+            tmp = act[i];
+            act[i] = act[nb - 1 - i];
+            act[nb - 1 - i] = tmp;
+        }
+    }
+    if (nb > 0)
+        ids = tcc_malloc(nb * sizeof(int));
+    for (i = 0; i < nb; i++) {
+        OmniVarRef *r = omni_ref_for_sym(s1, act[i].sym, &act[i].type, act[i].size);
+        act[i].var_id = r->var_id;
+        act[i].capture = r->capture_size;
+        ids[i] = r->var_id;
+    }
+
+    file_id = omni_file_id(s1, file);
+    site_id = omni_register_site(s1, ctx->cur_fn, file_id,
+                                 line_num > 0 ? line_num : (file ? file->line_num : 0),
+                                 ids, nb);
+    omni_call_int("__omni_line", site_id);
+    for (i = 0; i < nb; i++) {
+        Sym *fn = omni_helper_sym("__omni_val");
+        Sym *sym = act[i].sym;
+        int r;
+        vpushsym(&func_old_type, fn);
+        vpushi(act[i].var_id);
+        if ((sym->r & VT_VALMASK) == VT_LLOCAL) {
+            vset(&char_pointer_type, VT_LOCAL | VT_LVAL, sym->c);
+        } else {
+            r = sym->r;
+            if ((r & VT_VALMASK) < VT_CONST)
+                r = (r & ~VT_VALMASK) | VT_LOCAL;
+            vset(&act[i].type, r, sym->c);
+            vtop->sym = sym;
+            if (!(act[i].type.t & VT_ARRAY))
+                vtop->r |= VT_LVAL;
+            gaddrof();
+            vtop->type = char_pointer_type;
+        }
+        vpushi(act[i].capture);
+        gfunc_call(3);
+    }
+    omni_call_0("__omni_end_line");
+    tcc_free(ids);
+    tcc_free(act);
+}
+
+static void omni_emit_enter(int fn_id)
+{
+    if (!tcc_state || !tcc_state->do_omni || nocode_wanted)
+        return;
+    if (!is_d_lang_current(tcc_state))
+        return;
+    omni_call_int("__omni_enter", fn_id);
+}
+
+static void omni_emit_leave_current(void)
+{
+    struct OmniCtx *ctx;
+    if (!tcc_state || !tcc_state->do_omni || nocode_wanted)
+        return;
+    if (!is_d_lang_current(tcc_state))
+        return;
+    ctx = tcc_state->omni;
+    if (!ctx || ctx->cur_fn < 0)
+        return;
+    omni_call_int("__omni_leave", ctx->cur_fn);
+}
+
+static void omni_basename_noext(const char *path, char *out, int outsz)
+{
+    const char *base = path ? path : "";
+    int i, len;
+    for (i = 0; base[i]; i++) {
+        if (base[i] == '/' || base[i] == '\\')
+            base = base + i + 1, i = -1;
+    }
+    pstrcpy(out, outsz, base);
+    len = (int)strlen(out);
+    for (i = len - 1; i >= 0; i--) {
+        if (out[i] == '.') {
+            out[i] = 0;
+            break;
+        }
+    }
+}
+
+static char *omni_read_text_file(const char *path, int *out_len)
+{
+    FILE *fp;
+    long len;
+    size_t n;
+    char *buf;
+    fp = fopen(path, "rb");
+    if (!fp) {
+        if (out_len)
+            *out_len = 0;
+        return tcc_strdup("");
+    }
+    fseek(fp, 0, SEEK_END);
+    len = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (len < 0)
+        len = 0;
+    buf = tcc_malloc(len + 1);
+    n = len ? fread(buf, 1, (size_t)len, fp) : 0;
+    buf[n] = 0;
+    fclose(fp);
+    if (out_len)
+        *out_len = (int)n;
+    return buf;
+}
+
+ST_FUNC int omni_write_meta_js(TCCState *s1, const char *path)
+{
+    struct OmniCtx *ctx = s1 ? s1->omni : NULL;
+    CString cs;
+    FILE *fp;
+    char prog[512];
+    int i, j;
+    static const char hdr[] = "window.__CCAP_OMNI_META__ = ";
+
+    prog[0] = 0;
+    if (ctx && ctx->nb_files > 0)
+        omni_basename_noext(ctx->files[0].path, prog, sizeof prog);
+    if (!prog[0])
+        pstrcpy(prog, sizeof prog, "program");
+
+    cstr_new(&cs);
+    cstr_cat(&cs, "{\"format\":\"ccap-omni-v1\",\"program\":", -1);
+    omni_json_str(&cs, prog, -1);
+
+    cstr_cat(&cs, ",\"files\":[", -1);
+    for (i = 0; ctx && i < ctx->nb_files; i++) {
+        char *text;
+        int tlen;
+        if (i)
+            cstr_ccat(&cs, ',');
+        text = omni_read_text_file(ctx->files[i].path, &tlen);
+        cstr_cat(&cs, "{\"path\":", -1);
+        omni_json_str(&cs, ctx->files[i].path, -1);
+        cstr_cat(&cs, ",\"text\":", -1);
+        omni_json_str(&cs, text, tlen);
+        cstr_ccat(&cs, '}');
+        tcc_free(text);
+    }
+    cstr_cat(&cs, "],\"functions\":[", -1);
+    for (i = 0; ctx && i < ctx->nb_funcs; i++) {
+        if (i)
+            cstr_ccat(&cs, ',');
+        cstr_cat(&cs, "{\"name\":", -1);
+        omni_json_str(&cs, ctx->funcs[i].name, -1);
+        cstr_printf(&cs, ",\"file\":%d,\"line\":%d}",
+                    ctx->funcs[i].file, ctx->funcs[i].line);
+    }
+    cstr_cat(&cs, "],\"vars\":[", -1);
+    for (i = 0; ctx && i < ctx->nb_vars; i++) {
+        if (i)
+            cstr_ccat(&cs, ',');
+        cstr_cat(&cs, "{\"name\":", -1);
+        omni_json_str(&cs, ctx->vars[i].name, -1);
+        cstr_printf(&cs, ",\"fn\":%d,\"size\":%d,\"capture\":%d,\"type\":",
+                    ctx->vars[i].fn, ctx->vars[i].size,
+                    ctx->vars[i].capture_size);
+        cstr_cat(&cs, ctx->vars[i].type_json, -1);
+        cstr_ccat(&cs, '}');
+    }
+    cstr_cat(&cs, "],\"sites\":[", -1);
+    for (i = 0; ctx && i < ctx->nb_sites; i++) {
+        if (i)
+            cstr_ccat(&cs, ',');
+        cstr_printf(&cs, "{\"fn\":%d,\"file\":%d,\"line\":%d,\"vars\":[",
+                    ctx->sites[i].fn, ctx->sites[i].file, ctx->sites[i].line);
+        for (j = 0; j < ctx->sites[i].nb_vars; j++) {
+            if (j)
+                cstr_ccat(&cs, ',');
+            cstr_printf(&cs, "%d", ctx->sites[i].vars[j]);
+        }
+        cstr_cat(&cs, "]}", -1);
+    }
+    cstr_cat(&cs, "]}", -1);
+    cstr_ccat(&cs, 0);
+
+    fp = fopen(path, "wb");
+    if (!fp) {
+        cstr_free(&cs);
+        return -1;
+    }
+    fwrite(hdr, 1, sizeof(hdr) - 1, fp);
+    fwrite(cs.data, 1, cs.size - 1, fp);
+    fwrite(";\n", 1, 2, fp);
+    fclose(fp);
+    cstr_free(&cs);
+    return 0;
+}
+
+static int omni_path_exists(const char *path)
+{
+    FILE *fp = fopen(path, "rb");
+    if (!fp)
+        return 0;
+    fclose(fp);
+    return 1;
+}
+
+static int omni_mkdir_p(const char *dir)
+{
+    char tmp[1024];
+    int i, len = (int)strlen(dir);
+    if (len <= 0 || len >= (int)sizeof(tmp))
+        return -1;
+    memcpy(tmp, dir, len + 1);
+    for (i = 1; i < len; i++) {
+        if (tmp[i] == '/' || tmp[i] == '\\') {
+            char sep = tmp[i];
+            tmp[i] = 0;
+            if (tmp[0])
+#ifdef _WIN32
+                _mkdir(tmp);
+#else
+                mkdir(tmp, 0777);
+#endif
+            tmp[i] = sep;
+        }
+    }
+#ifdef _WIN32
+    _mkdir(tmp);
+#else
+    mkdir(tmp, 0777);
+#endif
+    return 0;
+}
+
+static int omni_copy_plain_file(const char *src, const char *dst)
+{
+    FILE *in = fopen(src, "rb");
+    FILE *out;
+    char buf[4096];
+    size_t n;
+    if (!in)
+        return -1;
+    out = fopen(dst, "wb");
+    if (!out) {
+        fclose(in);
+        return -1;
+    }
+    while ((n = fread(buf, 1, sizeof(buf), in)) > 0)
+        fwrite(buf, 1, n, out);
+    fclose(in);
+    fclose(out);
+    return 0;
+}
+
+static int omni_find_assets(TCCState *s1, char *out, int outsz)
+{
+    const char *root = getenv("CCAPROOT");
+    char cand[1024], test[1200];
+    const char *lib = s1 ? s1->tcc_lib_path : NULL;
+    if (root && root[0]) {
+        snprintf(cand, sizeof(cand), "%s/omni", root);
+        snprintf(test, sizeof(test), "%s/index.html", cand);
+        if (omni_path_exists(test)) {
+            pstrcpy(out, outsz, cand);
+            return 1;
+        }
+    }
+    if (lib && lib[0]) {
+        snprintf(cand, sizeof(cand), "%s/omni", lib);
+        snprintf(test, sizeof(test), "%s/index.html", cand);
+        if (omni_path_exists(test)) {
+            pstrcpy(out, outsz, cand);
+            return 1;
+        }
+    }
+    snprintf(cand, sizeof(cand), "omni");
+    snprintf(test, sizeof(test), "%s/index.html", cand);
+    if (omni_path_exists(test)) {
+        pstrcpy(out, outsz, cand);
+        return 1;
+    }
+    return 0;
+}
+
+static void omni_open_browser(const char *path)
+{
+    char cmd[2048];
+#ifdef _WIN32
+    snprintf(cmd, sizeof(cmd), "cmd /c start \"\" \"%s\"", path);
+    system(cmd);
+#elif defined(__APPLE__)
+    snprintf(cmd, sizeof(cmd), "open \"%s\" >/dev/null 2>&1 &", path);
+    system(cmd);
+#else
+    snprintf(cmd, sizeof(cmd), "xdg-open \"%s\" >/dev/null 2>&1 &", path);
+    system(cmd);
+#endif
+}
+
+ST_FUNC int omni_run_begin(TCCState *s1)
+{
+    struct OmniCtx *ctx;
+    char outdir[1024], asset_dir[1024];
+    char src[1200], dst[1200];
+    const char *files[] = { "index.html", "style.css", "model.js", "app.js" };
+    int i;
+    if (!s1 || !s1->do_omni)
+        return 0;
+    ctx = omni_ctx_get(s1);
+    if (s1->omni_outdir && s1->omni_outdir[0]) {
+        pstrcpy(outdir, sizeof(outdir), s1->omni_outdir);
+    } else {
+        char stem[512];
+        if (ctx->nb_files > 0)
+            omni_basename_noext(ctx->files[0].path, stem, sizeof(stem));
+        else
+            pstrcpy(stem, sizeof(stem), "ccap");
+        snprintf(outdir, sizeof(outdir), "%s.omni", stem);
+    }
+    omni_mkdir_p(outdir);
+    if (!omni_find_assets(s1, asset_dir, sizeof(asset_dir))) {
+        fprintf(stderr, "ccap: omni viewer assets not found (expected omni/index.html under CCAPROOT or compiler lib path)\n");
+        return -1;
+    }
+    for (i = 0; i < (int)(sizeof(files) / sizeof(files[0])); i++) {
+        snprintf(src, sizeof(src), "%s/%s", asset_dir, files[i]);
+        snprintf(dst, sizeof(dst), "%s/%s", outdir, files[i]);
+        if (omni_copy_plain_file(src, dst) < 0) {
+            fprintf(stderr, "ccap: failed to copy omni viewer asset '%s'\n", files[i]);
+            return -1;
+        }
+    }
+    snprintf(dst, sizeof(dst), "%s/meta.js", outdir);
+    if (omni_write_meta_js(s1, dst) < 0) {
+        fprintf(stderr, "ccap: failed to write '%s'\n", dst);
+        return -1;
+    }
+    snprintf(dst, sizeof(dst), "%s/events.js", outdir);
+    {
+        void (*set_path)(const char *) =
+            (void (*)(const char *))tcc_get_symbol(s1, "__omni_set_path");
+        if (set_path)
+            set_path(dst);
+    }
+    tcc_free(ctx->run_outdir);
+    ctx->run_outdir = tcc_strdup(outdir);
+    return 0;
+}
+
+ST_FUNC void omni_run_end(TCCState *s1, int exit_code)
+{
+    struct OmniCtx *ctx;
+    void (*finish)(int);
+    if (!s1 || !s1->do_omni)
+        return;
+    finish = (void (*)(int))tcc_get_symbol(s1, "__omni_finish");
+    if (finish)
+        finish(exit_code);
+    ctx = s1->omni;
+    if (ctx && ctx->run_outdir) {
+        char index_path[1200];
+        snprintf(index_path, sizeof(index_path), "%s/index.html", ctx->run_outdir);
+        fprintf(stderr, "\nOmni trace written to %s\n", index_path);
+        if (!s1->omni_no_open && !getenv("CCAP_OMNI_NO_OPEN"))
+            omni_open_browser(index_path);
+    }
 }
 
 
@@ -10907,9 +11708,11 @@ static void check_func_return(void)
     if ((!strcmp(funcname, "main") || func_old)
         && (func_vt.t & VT_BTYPE) == VT_INT) {
         /* main returns 0 by default */
+        omni_emit_leave_current();
         vpushi(0);
         gfunc_return(&func_vt);
     } else {
+        omni_emit_leave_current();
         tcc_warning("function might return no value: '%s'", funcname);
     }
 }
@@ -11557,6 +12360,7 @@ again:
         }
         new_scope_s(&o);
         skip('(');
+        omni_emit_line(line_num);
         gexpr_decl();
         if (tcc_state->trace_yaml && !nocode_wanted) {
             emit_yaml_trace(line_num);
@@ -11583,6 +12387,7 @@ again:
         int line_num = file->line_num;
         new_scope_s(&o);
         d = gind();
+        omni_emit_line(line_num);
         if (tcc_state->trace_yaml && !nocode_wanted) {
             g_trace_var_count = 0;
         }
@@ -11676,6 +12481,7 @@ again:
     } else if (t == TOK_DEFER) {
         TokenString *defer_tokens = NULL;
         int is_block = (tok == '{');
+        omni_emit_line(file->line_num);
         skip_or_save_block(&defer_tokens);
         if (!is_block) {
             skip(';');
@@ -11699,6 +12505,7 @@ again:
         int line_num = file->line_num;
         if (in_out_contract)
             tcc_error("'return' is not allowed inside a contract");
+        omni_emit_line(line_num);
         if (tcc_state->trace_yaml && !nocode_wanted) {
             g_trace_var_count = 0;
         }
@@ -11741,6 +12548,8 @@ again:
             }
         }
         leave_scope(root_scope);
+        if ((func_vt.t & VT_BTYPE) != VT_VOID)
+            omni_emit_leave_current();
         if (b)
             gfunc_return(&func_vt);
         skip(';');
@@ -11752,9 +12561,11 @@ again:
         CODE_OFF();
 
     } else if (t == TOK_BREAK) {
+        int line_num = file->line_num;
         /* compute jump */
         if (!cur_scope->bsym)
             tcc_error("cannot break");
+        omni_emit_line(line_num);
         if (current_defer_scope) {
             struct scope *target_scope = (cur_switch && cur_scope->bsym == cur_switch->bsym) ? cur_switch->scope : loop_scope;
             int target_depth = target_scope ? target_scope->cl.n : 0;
@@ -11783,9 +12594,11 @@ again:
         skip(';');
 
     } else if (t == TOK_CONTINUE) {
+        int line_num = file->line_num;
         /* compute jump */
         if (!cur_scope->csym)
             tcc_error("cannot continue");
+        omni_emit_line(line_num);
         if (current_defer_scope) {
             struct scope *target_scope = loop_scope;
             int target_depth = target_scope ? target_scope->cl.n : 0;
@@ -11832,6 +12645,7 @@ again:
         skip(';');
         a = b = 0;
         c = d = gind();
+        omni_emit_line(line_num);
         if (tok != ';') {
             if (tcc_state->trace_yaml && !nocode_wanted) {
                 g_trace_var_count = 0;
@@ -11866,13 +12680,16 @@ again:
 
     } else if (t == TOK_DO) {
         int line_num = file->line_num;
+        int while_line = 0;
         new_scope_s(&o);
         a = b = 0;
         d = gind();
         lblock(&a, &b);
         gsym(b);
+        while_line = file->line_num;
         skip(TOK_WHILE);
         skip('(');
+        omni_emit_line(while_line);
         if (tcc_state->trace_yaml && !nocode_wanted) {
             g_trace_var_count = 0;
         }
@@ -11889,6 +12706,7 @@ again:
 
     } else if (t == TOK_SWITCH) {
         struct switch_t *sw;
+        int line_num = file->line_num;
 
         sw = tcc_mallocz(sizeof *sw);
         sw->bsym = &a;
@@ -11899,6 +12717,7 @@ again:
 
         new_scope_s(&o);
         skip('(');
+        omni_emit_line(line_num);
         gexpr_decl();
         if (!is_integer_btype(vtop->type.t & VT_BTYPE))
             tcc_error("switch value not an integer");
@@ -11986,6 +12805,7 @@ again:
     } else if (t == TOK_GOTO) {
         int line_num = file->line_num;
         vla_restore(cur_scope->vla.locorig);
+        omni_emit_line(line_num);
         if (tok == '*' && gnu_ext) {
             /* computed goto */
             next();
@@ -12047,6 +12867,8 @@ again:
         skip(';');
 
     } else if (t == TOK_ASM1 || t == TOK_ASM2 || t == TOK_ASM3) {
+        int line_num = file->line_num;
+        omni_emit_line(line_num);
         asm_instr();
 
     } else {
@@ -12112,6 +12934,7 @@ again:
                     g_trace_var_count = 0;
                 }
                 int line_num = file->line_num;
+                omni_emit_line(line_num);
                 if (flags & STMT_EXPR) {
                     vpop();
                     gexpr();
@@ -13297,12 +14120,21 @@ static void gen_function(Sym *sym)
     TokenString *saved_contract_out = current_contract_out;
     int saved_contract_result = current_contract_result_tok;
     CapsuleCtx saved_capsule_ctx;
+    int omni_fn_id = -1;
+    int omni_saved_fn = -1;
+    Sym *omni_saved_base = NULL;
 
     cur_scope = root_scope = &f;
     moved_reset();
     nocode_wanted = 0;
     current_function_sym = sym;
     func_local_base = local_stack;
+    if (tcc_state->do_omni && is_d_lang_current(tcc_state)) {
+        struct OmniCtx *octx = omni_ctx_get(tcc_state);
+        omni_saved_fn = octx->cur_fn;
+        omni_saved_base = octx->cur_base;
+        omni_fn_id = omni_begin_fn_codegen(tcc_state, sym, func_local_base);
+    }
     capsule_begin_fn(sym, &saved_capsule_ctx);
 
     current_contract_in = pending_contract_in;
@@ -13344,6 +14176,8 @@ static void gen_function(Sym *sym)
     gfunc_prolog(sym);
     tcc_debug_prolog_epilog(tcc_state, 0);
     func_vla_arg(sym);
+    if (omni_fn_id >= 0)
+        omni_emit_enter(omni_fn_id);
 
     /* in contract runs before the body */
     if (current_contract_in) {
@@ -13380,6 +14214,8 @@ static void gen_function(Sym *sym)
         }
         replay_out_contract(b);
         leave_scope(root_scope);
+        if ((func_vt.t & VT_BTYPE) != VT_VOID)
+            omni_emit_leave_current();
         if (b)
             gfunc_return(&func_vt);
         if (tok != ';') {
@@ -13393,6 +14229,8 @@ static void gen_function(Sym *sym)
     }
     gsym(rsym);
     nocode_wanted = 0;
+    if ((func_vt.t & VT_BTYPE) == VT_VOID)
+        omni_emit_leave_current();
     tcc_debug_end_scope(NULL, !func_var);
     tcc_debug_prolog_epilog(tcc_state, 1);
     gfunc_epilog();
@@ -13469,6 +14307,10 @@ static void gen_function(Sym *sym)
     current_contract_out = saved_contract_out;
     current_contract_result_tok = saved_contract_result;
     capsule_end_fn(&saved_capsule_ctx);
+    if (omni_fn_id >= 0 && tcc_state->omni) {
+        tcc_state->omni->cur_fn = omni_saved_fn;
+        tcc_state->omni->cur_base = omni_saved_base;
+    }
 
     check_vstack();
 
@@ -13560,6 +14402,7 @@ static void do_runtime_assert(void)
     int a, b;
     Sym *fn;
 
+    omni_emit_line(line_no);
     skip('(');
     expr_eq();
     /* Same shape as if/else: jump to the failure path when false. */
@@ -13663,6 +14506,7 @@ static void pe_check_linkage(CType *type, AttributeDef *ad)
 static int decl(int l)
 {
     int v, has_init, r, oldint;
+    int omni_decl_line = 0;
     CType type, btype;
     Sym *sym, *sa;
     AttributeDef ad, adbase;
@@ -14089,6 +14933,7 @@ static int decl(int l)
         while (1) { /* iterate thru each declaration */
             type = btype;
 	    ad = adbase;
+            omni_decl_line = file ? file->line_num : 0;
             if (is_d_lang_current(tcc_state) && l == VT_CONST) {
                 Sym *cs = ccap_struct_from_tok(tok);
                 if (cs) {
@@ -14393,6 +15238,8 @@ static int decl(int l)
                             /* uninitialized global variables may be overridden */
                             type.t |= VT_EXTERN;
                         decl_initializer_alloc(&type, &ad, r, has_init, v, l);
+                        if (l == VT_LOCAL && is_d_lang_current(tcc_state))
+                            omni_emit_line(omni_decl_line);
                     }
 
                     if (ad.alias_target && l == VT_CONST) {

@@ -31,6 +31,7 @@ See [SPEC.md](SPEC.md) for the language spec.
 19. [Capsular programming](#19-capsular-programming)
 20. [Showcase](#20-showcase)
 21. [CLI](#21-cli)
+22. [Omniscient debugger](#22-omniscient-debugger)
 
 ---
 
@@ -725,3 +726,52 @@ ccap -version=demo_feature run app.ccap
 ccap -no-refine-check run app.ccap
 ccap test
 ```
+
+---
+
+## 22. Omniscient debugger
+
+`ccap omni` runs a program once while recording its execution history, then
+opens a local timeline viewer:
+
+```powershell
+ccap omni tutorial.ccap
+ccap omni -omni-out tutorial.omni tutorial.ccap
+ccap omni -omni-no-open -omni-out tutorial.omni tutorial.ccap
+ccap omni-view tutorial.omni
+```
+
+By default the bundle is written next to the current directory as
+`tutorial.omni/`; `-omni-out dir` chooses another directory and `-omni-no-open`
+(or setting `CCAP_OMNI_NO_OPEN=1`) records without launching a browser. The
+directory contains `index.html`, `style.css`, `model.js`, `app.js`, `meta.js`
+and `events.js`; it can be opened directly from disk.
+
+What you can do in the viewer:
+
+- **Step through code line by line and output events** with the toolbar,
+  timeline slider, or keyboard (`Left`/`Right` = previous/next step,
+  `[`/`]` = previous/next line, `Home`/`End` = first/last).
+- **Step backward into history**: the entire run is recorded as event and value
+  history lists, so moving backward just reads earlier recorded state. Nothing
+  is re-executed.
+- **Inspect state**: the call stack lists active frames; click a frame to see a
+  caller's locals while a callee is running. Locals and parameters show typed
+  values (integers, enums, chars, bools, floats, pointers, arrays, structs).
+- **Browse value history**: click a variable to see every recorded value, then
+  click an entry (or `Prev change` / `Next change`) to jump to that moment.
+- **Read console output in time**: the console shows stdout and stderr produced
+  up to the current step, with `All` / `stdout` / `stderr` filters. In the trace
+  list, output events sit between the line events that produced them.
+- **Click source lines** that executed to jump to their last execution; executed
+  lines are shaded and the current line is highlighted.
+
+Example: for a loop that prints three lines, the trace timeline contains the
+declaration line, each loop-condition/body iteration, the call/return lines and
+the three `stdout` events. Select the last `stdout` event and press `Left` to
+watch variables and the console rewind to the previous iteration.
+
+Current scope: run-mode `.ccap` and literate `.md` sources, locals/parameters,
+single-threaded programs, and common stdio output calls (`printf`, `fprintf`,
+`puts`, `putchar`, `fputs`, `fputc`). Globals, heap field watches, raw OS writes,
+and standalone compiled executables are not recorded in this version.

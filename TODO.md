@@ -1,5 +1,19 @@
 # TODO
 
+## Omniscient debugger (completed)
+
+- [x] Compiler metadata + instrumentation (`ccap omni`): line events, function
+  enter/leave, locals/params snapshots, type descriptors, source embedding
+- [x] Runtime recorder helper: event trace writer, variable change history,
+  stdout/stderr capture via stdio wrappers, exit finalization
+- [x] Viewer bundle + CLI integration: `-omni-out`, `-omni-no-open`,
+  `ccap omni-view`, viewer asset copy/open in CMake
+- [x] Static HTML/CSS/JS timeline viewer: source pane, trace timeline,
+  call stack, variables + value history, stdout/stderr console, backward stepping
+- [x] Automated omni tests (line order, values/history, output streams,
+  recursion/call stack, exit/failure finalization) on gcc and MSVC
+- [x] Docs: README, doc/SPEC.md, doc/TUTORIAL.md, site updates for omni debugger
+
 ## Completed (current batch)
 
 - [x] Single dialect extension `.ccap` (previously `.rc`; replaces `.dmm` and `.rfc`); literate `.md` kept

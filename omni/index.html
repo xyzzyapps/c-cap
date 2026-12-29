@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ĉ — Omniscient Debugger</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="omni-header">
+    <div class="brand">
+      <span class="brand-badge" aria-hidden="true">Ĉ</span>
+      <div>
+        <h1>Omniscient Debugger</h1>
+        <p class="subtitle" id="program-name">loading trace...</p>
+      </div>
+    </div>
+    <div class="run-summary">
+      <span id="step-count"></span>
+      <span id="exit-code" class="exit-badge">exit ?</span>
+    </div>
+  </header>
+
+  <section class="toolbar" aria-label="Timeline controls">
+    <div class="button-group">
+      <button id="btn-first" type="button" title="First step (Home)">|&lt;</button>
+      <button id="btn-prev" type="button" title="Previous step (Left arrow)">&lt;</button>
+      <button id="btn-next" type="button" title="Next step (Right arrow)">&gt;</button>
+      <button id="btn-last" type="button" title="Last step (End)">&gt;|</button>
+    </div>
+    <div class="button-group">
+      <button id="btn-prev-line" type="button" title="Previous line event ([)">Prev line</button>
+      <button id="btn-next-line" type="button" title="Next line event (])">Next line</button>
+      <button id="btn-prev-out" type="button" title="Previous output event">Prev out</button>
+      <button id="btn-next-out" type="button" title="Next output event">Next out</button>
+    </div>
+    <div class="scrubber-wrap">
+      <input id="timeline-slider" type="range" min="0" max="0" value="0" step="1" aria-label="Timeline position">
+    </div>
+    <div class="step-status" id="step-status">t = 0 / 0</div>
+  </section>
+
+  <main class="workspace">
+    <aside class="pane trace-pane">
+      <div class="pane-title">Timeline</div>
+      <div class="trace-filters">
+        <label><input type="checkbox" id="filter-lines" checked> Lines</label>
+        <label><input type="checkbox" id="filter-output" checked> Output</label>
+      </div>
+      <div id="trace-list" class="trace-list" role="listbox" aria-label="Execution trace"></div>
+    </aside>
+
+    <section class="pane source-pane">
+      <div class="source-tabs" id="source-tabs"></div>
+      <div class="source-body" id="source-body"></div>
+    </section>
+
+    <aside class="pane state-pane">
+      <div class="pane-title">State</div>
+      <div class="state-section">
+        <div class="section-label">Call stack</div>
+        <div id="stack-list" class="stack-list"></div>
+      </div>
+      <div class="state-section">
+        <div class="section-label" id="vars-label">Variables</div>
+        <div id="vars-list" class="vars-list"></div>
+      </div>
+      <div class="state-section history-section">
+        <div class="section-label" id="history-label">Value history</div>
+        <div id="history-list" class="history-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <section class="console-pane">
+    <div class="console-head">
+      <span class="pane-title">Console</span>
+      <div class="console-tabs" role="tablist" aria-label="Console stream">
+        <button class="console-tab active" type="button" data-stream="all">All</button>
+        <button class="console-tab" type="button" data-stream="stdout">stdout</button>
+        <button class="console-tab" type="button" data-stream="stderr">stderr</button>
+      </div>
+    </div>
+    <pre id="console-output" class="console-output" aria-live="polite"></pre>
+  </section>
+
+  <script src="meta.js"></script>
+  <script src="events.js"></script>
+  <script src="model.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

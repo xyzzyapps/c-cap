@@ -26,6 +26,9 @@ Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/c_cap_grammar.ebnf](d
   `callee[sock1, sock2](args)`, `let`, `cast<T>(x)`, decorators (`@export`,
   `@import("lib")`; unknown decorators are rejected), capsular constraint
   validation and package layers (`layer ui: db, util;`)
+- Omniscient debugger: `ccap omni file.ccap` records an execution timeline
+  (line events, call frames, typed local values and value history, stdout/stderr)
+  and opens a local browser viewer with forward and backward timeline stepping
 
 ## Build and run
 
@@ -40,4 +43,35 @@ ccap build file.ccap
 ccap run file.ccap
 ```
 
-Tests: `python scripts/run_ported_tests.py`
+## Omniscient debugger
+
+Record a program run and inspect its full history:
+
+```powershell
+ccap omni program.ccap
+ccap omni -omni-out trace-dir program.ccap
+ccap omni -omni-no-open -omni-out trace-dir program.ccap
+ccap omni-view trace-dir
+```
+
+`ccap omni` compiles and runs the program with compiler instrumentation, writes a
+self-contained viewer bundle (`index.html`, `style.css`, `model.js`, `app.js`,
+`meta.js`, `events.js`) to `<program>.omni/` by default or `-omni-out dir`, and
+opens the viewer in the browser. `-omni-no-open` (or `CCAP_OMNI_NO_OPEN=1`)
+suppresses opening; `ccap omni-view dir` reopens a saved bundle.
+
+The viewer lets you step forward and backward through line and output events,
+inspect the call stack and each frame's locals/parameters, see typed values
+(integers, enums, chars, bools, floats, pointers, arrays, structs), click a
+variable to browse its full value history, and view stdout/stderr up to the
+current timeline position. The program runs once; stepping backward reads
+recorded history lists instead of re-executing it.
+
+Scope in this version: run-mode `.ccap` (and literate `.md`) sources; locals and
+parameters; single-threaded programs; common stdio output (`printf`, `fprintf`,
+`puts`, `putchar`, `fputs`, `fputc`). See [doc/SPEC.md](doc/SPEC.md) for the
+trace format and detailed limitations.
+
+Tests: `python scripts/run_ported_tests.py` (compiler suite) and
+`python scripts/run_omni_tests.py` (omni debugger bundle + viewer model checks;
+requires Node).

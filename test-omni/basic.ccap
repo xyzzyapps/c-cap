@@ -1,0 +1,25 @@
+module omni.basic;
+
+import core.stdc.stdio;
+
+struct Point {
+    int x;
+    int y;
+}
+
+int add(int a, int b) {
+    int sum = a + b;
+    return sum;
+}
+
+int main() {
+    int total = 0;
+    Point p = { 3, 4 };
+    int[3] nums = { 10, 20, 30 };
+    char letter = 'A';
+    for (int i = 0; i < 3; i++) {
+        total = add(total, i);
+        printf("i=%d total=%d\n", i, total);
+    }
+    return 0;
+}

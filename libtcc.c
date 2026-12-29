@@ -1192,6 +1192,8 @@ LIBTCCAPI void tcc_delete(TCCState *s1)
     tcc_free(s1->mapfile);
     tcc_free(s1->outfile);
     tcc_free(s1->deps_outfile);
+    tcc_free(s1->omni_outdir);
+    omni_ctx_free(s1);
 #if defined TCC_TARGET_MACHO
     tcc_free(s1->install_name);
 #endif
@@ -1494,6 +1496,291 @@ static const char trace_helper_code[] =
     "    }\n"
     "}\n";
 
+static const char omni_helper_code[] =
+    "#include <stdio.h>\n"
+    "#include <stdlib.h>\n"
+    "#include <string.h>\n"
+    "#include <stdarg.h>\n"
+    "\n"
+    "static FILE *__omni_fp;\n"
+    "static int __omni_finished;\n"
+    "static int __omni_first_event = 1;\n"
+    "static int __omni_frame_next = 1;\n"
+    "static int __omni_frames[4096];\n"
+    "static int __omni_frame_sp;\n"
+    "static int __omni_line_open;\n"
+    "static int __omni_line_first_var;\n"
+    "static char __omni_path_buf[1024];\n"
+    "static const char *__omni_path;\n"
+    "void __omni_set_path(const char *p) {\n"
+    "    int i = 0;\n"
+    "    if (!p) return;\n"
+    "    while (p[i] && i < 1023) { __omni_path_buf[i] = p[i]; i++; }\n"
+    "    __omni_path_buf[i] = 0;\n"
+    "    __omni_path = __omni_path_buf;\n"
+    "}\n"
+    "\n"
+    "typedef struct __OmniCache {\n"
+    "    int frame;\n"
+    "    int var;\n"
+    "    int len;\n"
+    "    unsigned char *data;\n"
+    "    struct __OmniCache *next;\n"
+    "} __OmniCache;\n"
+    "static __OmniCache *__omni_cache;\n"
+    "\n"
+    "static void __omni_fputc(int c) {\n"
+    "    char ch = (char)c;\n"
+    "    fwrite(&ch, 1, 1, __omni_fp);\n"
+    "}\n"
+    "static void __omni_fputs(const char *s) {\n"
+    "    fwrite(s, 1, strlen(s), __omni_fp);\n"
+    "}\n"
+    "static void __omni_put_int(int v) {\n"
+    "    char b[24];\n"
+    "    int n = 0;\n"
+    "    unsigned int u;\n"
+    "    if (v < 0) { __omni_fputc('-'); u = (unsigned int)(-(long long)v); }\n"
+    "    else u = (unsigned int)v;\n"
+    "    if (u == 0) b[n++] = '0';\n"
+    "    while (u) { b[n++] = (char)('0' + (u % 10)); u /= 10; }\n"
+    "    while (n > 0) __omni_fputc(b[--n]);\n"
+    "}\n"
+    "static void __omni_ensure(void) {\n"
+    "    const char *path;\n"
+    "    if (__omni_fp) return;\n"
+    "    path = __omni_path;\n"
+    "    if (!path || !path[0]) path = getenv(\"CCAP_OMNI_EVENTS\");\n"
+    "    if (!path || !path[0]) path = \"events.js\";\n"
+    "    __omni_fp = fopen(path, \"wb\");\n"
+    "    if (__omni_fp)\n"
+    "        __omni_fputs(\"window.__CCAP_OMNI_EVENTS__ = [\\n\");\n"
+    "}\n"
+    "static int __omni_cur_frame(void) {\n"
+    "    if (__omni_frame_sp > 0) return __omni_frames[__omni_frame_sp - 1];\n"
+    "    return 0;\n"
+    "}\n"
+    "static void __omni_event_sep(void) {\n"
+    "    if (!__omni_fp) return;\n"
+    "    if (!__omni_first_event) __omni_fputc(',');\n"
+    "    __omni_first_event = 0;\n"
+    "    __omni_fputc('\\n');\n"
+    "}\n"
+    "static void __omni_close_line(void) {\n"
+    "    if (__omni_line_open && __omni_fp) {\n"
+    "        __omni_fputs(\"]}\");\n"
+    "        __omni_line_open = 0;\n"
+    "    }\n"
+    "}\n"
+    "static void __omni_cache_clear(int frame) {\n"
+    "    __OmniCache *c = __omni_cache, *prev = 0;\n"
+    "    while (c) {\n"
+    "        __OmniCache *next = c->next;\n"
+    "        if (c->frame == frame) {\n"
+    "            if (prev) prev->next = next; else __omni_cache = next;\n"
+    "            free(c->data);\n"
+    "            free(c);\n"
+    "        } else {\n"
+    "            prev = c;\n"
+    "        }\n"
+    "        c = next;\n"
+    "    }\n"
+    "}\n"
+    "void __omni_enter(int fn) {\n"
+    "    int fr;\n"
+    "    __omni_ensure();\n"
+    "    if (!__omni_fp) return;\n"
+    "    __omni_close_line();\n"
+    "    fr = __omni_frame_next++;\n"
+    "    if (__omni_frame_sp < 4096)\n"
+    "        __omni_frames[__omni_frame_sp++] = fr;\n"
+    "    __omni_event_sep();\n"
+    "    __omni_fputs(\"{\\\"k\\\":\\\"enter\\\",\\\"fn\\\":\");\n"
+    "    __omni_put_int(fn);\n"
+    "    __omni_fputs(\",\\\"fr\\\":\");\n"
+    "    __omni_put_int(fr);\n"
+    "    __omni_fputc('}');\n"
+    "}\n"
+    "void __omni_leave(int fn) {\n"
+    "    int fr;\n"
+    "    __omni_ensure();\n"
+    "    if (!__omni_fp) return;\n"
+    "    __omni_close_line();\n"
+    "    fr = __omni_cur_frame();\n"
+    "    __omni_event_sep();\n"
+    "    __omni_fputs(\"{\\\"k\\\":\\\"leave\\\",\\\"fn\\\":\");\n"
+    "    __omni_put_int(fn);\n"
+    "    __omni_fputs(\",\\\"fr\\\":\");\n"
+    "    __omni_put_int(fr);\n"
+    "    __omni_fputc('}');\n"
+    "    if (__omni_frame_sp > 0) __omni_frame_sp--;\n"
+    "    if (fr) __omni_cache_clear(fr);\n"
+    "}\n"
+    "void __omni_line(int site) {\n"
+    "    __omni_ensure();\n"
+    "    if (!__omni_fp) return;\n"
+    "    __omni_close_line();\n"
+    "    __omni_event_sep();\n"
+    "    __omni_fputs(\"{\\\"k\\\":\\\"line\\\",\\\"fr\\\":\");\n"
+    "    __omni_put_int(__omni_cur_frame());\n"
+    "    __omni_fputs(\",\\\"site\\\":\");\n"
+    "    __omni_put_int(site);\n"
+    "    __omni_fputs(\",\\\"vars\\\":[\");\n"
+    "    __omni_line_open = 1;\n"
+    "    __omni_line_first_var = 1;\n"
+    "}\n"
+    "void __omni_val(int var, const void *ptr, int size) {\n"
+    "    __OmniCache *c;\n"
+    "    int fr;\n"
+    "    int i;\n"
+    "    static const char hex[] = \"0123456789abcdef\";\n"
+    "    if (!__omni_fp || !__omni_line_open || !ptr || size <= 0) return;\n"
+    "    if (size > 1024) size = 1024;\n"
+    "    fr = __omni_cur_frame();\n"
+    "    c = __omni_cache;\n"
+    "    while (c) {\n"
+    "        if (c->frame == fr && c->var == var) break;\n"
+    "        c = c->next;\n"
+    "    }\n"
+    "    if (c && c->len == size && memcmp(c->data, ptr, size) == 0) return;\n"
+    "    if (!c) {\n"
+    "        c = (__OmniCache*)malloc(sizeof(__OmniCache));\n"
+    "        if (!c) return;\n"
+    "        c->frame = fr; c->var = var; c->data = 0; c->len = 0;\n"
+    "        c->next = __omni_cache; __omni_cache = c;\n"
+    "    }\n"
+    "    if (c->len != size) {\n"
+    "        free(c->data);\n"
+    "        c->data = (unsigned char*)malloc(size);\n"
+    "        if (!c->data) { c->len = 0; return; }\n"
+    "        c->len = size;\n"
+    "    }\n"
+    "    memcpy(c->data, ptr, size);\n"
+    "    if (!__omni_line_first_var) __omni_fputc(',');\n"
+    "    __omni_line_first_var = 0;\n"
+    "    __omni_fputc('[');\n"
+    "    __omni_put_int(var);\n"
+    "    __omni_fputs(\",\\\"\");\n"
+    "    for (i = 0; i < size; i++) {\n"
+    "        unsigned char b = ((const unsigned char*)ptr)[i];\n"
+    "        __omni_fputc(hex[b >> 4]);\n"
+    "        __omni_fputc(hex[b & 15]);\n"
+    "    }\n"
+    "    __omni_fputs(\"\\\"]\");\n"
+    "}\n"
+    "void __omni_end_line(void) {\n"
+    "    __omni_close_line();\n"
+    "}\n"
+    "static void __omni_out(int stream, const char *s, int len) {\n"
+    "    int i;\n"
+    "    static const char hex[] = \"0123456789abcdef\";\n"
+    "    __omni_ensure();\n"
+    "    if (!__omni_fp) return;\n"
+    "    __omni_close_line();\n"
+    "    __omni_event_sep();\n"
+    "    __omni_fputs(\"{\\\"k\\\":\\\"out\\\",\\\"s\\\":\");\n"
+    "    __omni_put_int(stream);\n"
+    "    __omni_fputs(\",\\\"x\\\":\\\"\");\n"
+    "    for (i = 0; i < len; i++) {\n"
+    "        unsigned char c = (unsigned char)s[i];\n"
+    "        if (c == 34) { __omni_fputc(92); __omni_fputc(34); }\n"
+    "        else if (c == 92) { __omni_fputc(92); __omni_fputc(92); }\n"
+    "        else if (c == 10) { __omni_fputc(92); __omni_fputc(110); }\n"
+    "        else if (c == 13) { __omni_fputc(92); __omni_fputc(114); }\n"
+    "        else if (c == 9) { __omni_fputc(92); __omni_fputc(116); }\n"
+    "        else if (c < 32) {\n"
+    "            __omni_fputs(\"\\\\u00\");\n"
+    "            __omni_fputc(hex[c >> 4]);\n"
+    "            __omni_fputc(hex[c & 15]);\n"
+    "        } else __omni_fputc(c);\n"
+    "    }\n"
+    "    __omni_fputs(\"\\\"}\");\n"
+    "}\n"
+    "void __omni_finish(int code) {\n"
+    "    if (__omni_finished) return;\n"
+    "    __omni_finished = 1;\n"
+    "    __omni_ensure();\n"
+    "    if (!__omni_fp) return;\n"
+    "    __omni_close_line();\n"
+    "    __omni_fputs(\"\\n];\\nwindow.__CCAP_OMNI_EXIT__ = \");\n"
+    "    __omni_put_int(code);\n"
+    "    __omni_fputs(\";\\n\");\n"
+    "    fclose(__omni_fp);\n"
+    "    __omni_fp = 0;\n"
+    "}\n"
+    "\n"
+    "static int __omni_format(int stream, FILE *fp, const char *fmt, va_list ap) {\n"
+    "    char *buf = (char*)malloc(65536);\n"
+    "    int n;\n"
+    "    if (!buf) return -1;\n"
+    "    n = vsnprintf(buf, 65536, fmt, ap);\n"
+    "    if (n < 0) n = 65535;\n"
+    "    if (n > 65535) n = 65535;\n"
+    "    if (n > 0) {\n"
+    "        __omni_out(stream, buf, n);\n"
+    "        if (fp) fwrite(buf, 1, n, fp);\n"
+    "    }\n"
+    "    free(buf);\n"
+    "    return n;\n"
+    "}\n"
+    "static int __omni_stream(FILE *fp) {\n"
+    "    if (fp == stderr) return 2;\n"
+    "    if (fp == stdout) return 1;\n"
+    "    return 0;\n"
+    "}\n"
+    "int printf(const char *fmt, ...) {\n"
+    "    va_list ap;\n"
+    "    int r;\n"
+    "    va_start(ap, fmt);\n"
+    "    r = __omni_format(1, stdout, fmt, ap);\n"
+    "    va_end(ap);\n"
+    "    return r;\n"
+    "}\n"
+    "int fprintf(FILE *fp, const char *fmt, ...) {\n"
+    "    va_list ap;\n"
+    "    int r;\n"
+    "    va_start(ap, fmt);\n"
+    "    r = __omni_format(__omni_stream(fp), fp, fmt, ap);\n"
+    "    va_end(ap);\n"
+    "    return r;\n"
+    "}\n"
+    "int puts(const char *s) {\n"
+    "    int n = (int)strlen(s);\n"
+    "    char *buf = (char*)malloc(n + 2);\n"
+    "    if (buf) {\n"
+    "        memcpy(buf, s, n);\n"
+    "        buf[n] = '\\n';\n"
+    "        buf[n + 1] = 0;\n"
+    "        __omni_out(1, buf, n + 1);\n"
+    "        fwrite(buf, 1, n + 1, stdout);\n"
+    "        free(buf);\n"
+    "        return 0;\n"
+    "    }\n"
+    "    __omni_out(1, s, n);\n"
+    "    fwrite(s, 1, n, stdout);\n"
+    "    __omni_out(1, \"\\n\", 1);\n"
+    "    fwrite(\"\\n\", 1, 1, stdout);\n"
+    "    return 0;\n"
+    "}\n"
+    "int putchar(int c) {\n"
+    "    char ch = (char)c;\n"
+    "    __omni_out(1, &ch, 1);\n"
+    "    fwrite(&ch, 1, 1, stdout);\n"
+    "    return (unsigned char)c;\n"
+    "}\n"
+    "int fputs(const char *s, FILE *fp) {\n"
+    "    int n = (int)strlen(s);\n"
+    "    __omni_out(__omni_stream(fp), s, n);\n"
+    "    fwrite(s, 1, n, fp);\n"
+    "    return 0;\n"
+    "}\n"
+    "int fputc(int c, FILE *fp) {\n"
+    "    char ch = (char)c;\n"
+    "    __omni_out(__omni_stream(fp), &ch, 1);\n"
+    "    fwrite(&ch, 1, 1, fp);\n"
+    "    return (unsigned char)c;\n"
+    "}\n";
+
 static const char null_safety_helper_code[] =
     "#include <stdio.h>\n"
     "#include <stdlib.h>\n"
@@ -1685,6 +1972,29 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
     }
 
     dynarray_add(&s1->target_deps, &s1->nb_target_deps, tcc_strdup(filename));
+
+    if (s1->do_omni && !s1->omni_helper_compiled) {
+        int save_is_d = s1->is_d_lang;
+        int save_trace = s1->trace_yaml;
+        int save_bounds = s1->do_bounds_check;
+        int save_backtrace = s1->do_backtrace;
+        int save_leak = s1->do_leakcheck;
+        int save_omni = s1->do_omni;
+        s1->omni_helper_compiled = 1;
+        s1->is_d_lang = 0;
+        s1->trace_yaml = 0;
+        s1->do_bounds_check = 0;
+        s1->do_backtrace = 0;
+        s1->do_leakcheck = 0;
+        s1->do_omni = 0;
+        tcc_compile(s1, AFF_TYPE_C, omni_helper_code, -1);
+        s1->is_d_lang = save_is_d;
+        s1->trace_yaml = save_trace;
+        s1->do_bounds_check = save_bounds;
+        s1->do_backtrace = save_backtrace;
+        s1->do_leakcheck = save_leak;
+        s1->do_omni = save_omni;
+    }
 
     if (s1->trace_yaml && !s1->trace_helper_compiled) {
         s1->trace_helper_compiled = 1;
@@ -2108,6 +2418,8 @@ enum {
     TCC_OPTION_leakcheck,
     TCC_OPTION_version,
     TCC_OPTION_no_refine_check,
+    TCC_OPTION_omni_out,
+    TCC_OPTION_omni_no_open,
 };
 
 #define TCC_OPTION_HAS_ARG 0x0001
@@ -2153,6 +2465,8 @@ static const TCCOption tcc_options[] = {
     { "std", TCC_OPTION_std, TCC_OPTION_HAS_ARG | TCC_OPTION_NOSEP },
     { "shared", TCC_OPTION_shared, 0 },
     { "soname", TCC_OPTION_soname, TCC_OPTION_HAS_ARG },
+    { "omni-out", TCC_OPTION_omni_out, TCC_OPTION_HAS_ARG },
+    { "omni-no-open", TCC_OPTION_omni_no_open, 0 },
     { "o", TCC_OPTION_o, TCC_OPTION_HAS_ARG },
     { "pthread", TCC_OPTION_pthread, 0},
     /* { "run", TCC_OPTION_run, TCC_OPTION_HAS_ARG | TCC_OPTION_NOSEP }, */
@@ -2390,6 +2704,19 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
             continue;
 #else
             return tcc_error_noabort("run is not available in a cross compiler");
+#endif
+        }
+        if (strcmp(r, "omni") == 0) {
+#ifdef TCC_IS_NATIVE
+            s->do_omni = 1;
+            run = "";
+            x = TCC_OUTPUT_MEMORY;
+            if (s->output_type)
+                return tcc_error_noabort("cannot set multiple output targets");
+            s->output_type = x;
+            continue;
+#else
+            return tcc_error_noabort("omni is not available in a cross compiler");
 #endif
         }
         if (strcmp(r, "build") == 0) {
@@ -2696,6 +3023,13 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
             break;
         case TCC_OPTION_no_refine_check:
             s->do_refine_check = 0;
+            break;
+        case TCC_OPTION_omni_out:
+            tcc_free(s->omni_outdir);
+            s->omni_outdir = tcc_strdup(optarg);
+            break;
+        case TCC_OPTION_omni_no_open:
+            s->omni_no_open = 1;
             break;
         case TCC_OPTION_HELP:
             x = OPT_HELP;

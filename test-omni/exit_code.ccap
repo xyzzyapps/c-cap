@@ -1,0 +1,8 @@
+module omni.exit_code;
+
+import core.stdc.stdio;
+
+int main() {
+    printf("leaving with 7\n");
+    return 7;
+}

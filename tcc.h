@@ -733,6 +733,8 @@ struct CcapVersion {
     int defined;
 };
 
+struct OmniCtx;
+
 struct TCCState {
     unsigned char verbose; /* if true, display some information during compilation */
     unsigned char nostdinc; /* if true, no standard headers are added */
@@ -767,6 +769,11 @@ struct TCCState {
     unsigned char do_leakcheck; /* if true, enable runtime leak detection */
     unsigned char leakcheck_helper_compiled; /* if true, leak check helper was compiled */
     unsigned char null_safety_helper_compiled; /* if true, null safety helper was compiled */
+    unsigned char do_omni; /* if true, record an omniscient debug trace */
+    unsigned char omni_no_open; /* with omni: do not open the browser */
+    unsigned char omni_helper_compiled; /* if true, omni runtime helper was compiled */
+    char *omni_outdir; /* option -omni-out */
+    struct OmniCtx *omni; /* omniscient debugger metadata */
     /* warning switches */
     unsigned char warn_none;
     unsigned char warn_all;
@@ -1904,6 +1911,12 @@ ST_FUNC void tcc_tcov_check_line(TCCState *s1, int start);
 ST_FUNC void tcc_tcov_block_end(TCCState *s1, int line);
 ST_FUNC void tcc_tcov_block_begin(TCCState *s1);
 ST_FUNC void tcc_tcov_reset_ind(TCCState *s1);
+
+/* ------------ omniscient debugger (tccgen.c) ------------ */
+ST_FUNC void omni_ctx_free(TCCState *s1);
+ST_FUNC int omni_write_meta_js(TCCState *s1, const char *path);
+ST_FUNC int omni_run_begin(TCCState *s1);
+ST_FUNC void omni_run_end(TCCState *s1, int exit_code);
 
 #define stab_section            s1->stab_section
 #define stabstr_section         stab_section->link

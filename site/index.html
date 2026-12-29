@@ -336,8 +336,9 @@ uint t = GetTickCount();   // resolved dynamically</code></pre>
         <article class="feature-card reveal" data-cat="tooling">
           <div class="card-top"><span class="card-tag">Tooling</span></div>
           <h3>CLI &amp; diagnostics</h3>
-          <p><code>ccap build</code>, <code>run</code>, and <code>compile</code> with line tracing, leak checks, JSON diagnostics, version flags, and a test runner shortcut.</p>
+          <p><code>ccap build</code>, <code>run</code>, and <code>compile</code> with line tracing, leak checks, JSON diagnostics, version flags, an omniscient timeline debugger, and a test runner shortcut.</p>
           <pre><code class="js-code">$ ccap run hello.ccap
+$ ccap omni app.ccap
 $ ccap -trace run app.ccap
 $ ccap -check-leaks run app.ccap
 $ ccap -version=demo_feature run app.ccap
@@ -696,7 +697,7 @@ int main() {
       <div class="section-head reveal">
         <p class="section-tag">Tooling &amp; quick start</p>
         <h2>From source to running binary in three commands.</h2>
-        <p>Ĉ builds with CMake using gcc/Ninja or MSVC. The CLI stays close to C while adding tracing, leak checks, version flags, and structured diagnostics.</p>
+        <p>Ĉ builds with CMake using gcc/Ninja or MSVC. The CLI stays close to C while adding an omniscient timeline debugger, tracing, leak checks, version flags, and structured diagnostics.</p>
       </div>
 
       <div class="tooling-grid">
@@ -710,6 +711,7 @@ int main() {
 Ĉ (c cap) version 1.0
 <span class="prompt">$</span> ccap run hello.ccap
 hello from c cap
+<span class="prompt">$</span> ccap omni app.ccap
 <span class="prompt">$</span> ccap -trace run app.ccap
 <span class="prompt">$</span> ccap -check-leaks run app.ccap
 <span class="prompt">$</span> ccap -json-errors build app.ccap
@@ -717,6 +719,8 @@ hello from c cap
 <span class="prompt">$</span> ccap -no-refine-check run app.ccap
 <span class="prompt">$</span> ccap test</code></pre>
           <div class="flag-row">
+            <span><code>ccap omni</code></span>
+            <span><code>-omni-out</code></span>
             <span><code>-trace</code></span>
             <span><code>-check-leaks</code></span>
             <span><code>-json-errors</code></span>

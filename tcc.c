@@ -32,6 +32,8 @@ static const char help[] =
     "\xC4\x88 (c cap) compiler "TCC_VERSION" - Copyright (C) 2001-2006 Fabrice Bellard\n"
     "Usage: ccap [options...] [-o outfile] [-c] infile(s)...\n"
     "       ccap [options...] run infile (or --) [arguments...]\n"
+    "       ccap [options...] omni infile (or --) [arguments...]\n"
+    "       ccap omni-view dir\n"
     "General options:\n"
     "  -c           compile only - generate an object file\n"
     "  -o outfile   set output filename\n"
@@ -61,6 +63,10 @@ static const char help[] =
     "  -soname      set name for shared library to be used at runtime\n"
     "  -Wl,-opt[=val]  set linker option (see ccap -hh)\n"
     "Debugger options:\n"
+    "  omni         run and record an omniscient debugger trace\n"
+    "  omni-view dir  open a saved omni viewer bundle in the browser\n"
+    "  -omni-out dir   with omni: write the viewer bundle to dir\n"
+    "  -omni-no-open   with omni: do not open the browser\n"
     "  -g           generate stab runtime debug info\n"
     "  -gdwarf[-x]  generate dwarf runtime debug info\n"
 #ifdef TCC_TARGET_PE
@@ -301,6 +307,25 @@ int main(int argc, char **argv)
         } else if (strcmp(argv[1], "version") == 0) {
             printf("\xC4\x88 (c cap) version %s\n", TCC_VERSION);
             return 0;
+        } else if (strcmp(argv[1], "omni-view") == 0) {
+            char path[1280];
+            char cmd[2048];
+            if (argc < 3) {
+                fprintf(stderr, "usage: ccap omni-view <trace-dir>\n");
+                return 1;
+            }
+            if (strstr(argv[2], ".html"))
+                snprintf(path, sizeof(path), "%s", argv[2]);
+            else
+                snprintf(path, sizeof(path), "%s/index.html", argv[2]);
+#ifdef _WIN32
+            snprintf(cmd, sizeof(cmd), "cmd /c start \"\" \"%s\"", path);
+#elif defined(__APPLE__)
+            snprintf(cmd, sizeof(cmd), "open \"%s\"", path);
+#else
+            snprintf(cmd, sizeof(cmd), "xdg-open \"%s\"", path);
+#endif
+            return system(cmd) == 0 ? 0 : 1;
         } else if (strcmp(argv[1], "env") == 0) {
             char *goroot = getenv("GOROOT");
             char *ccaproot = getenv("CCAPROOT");

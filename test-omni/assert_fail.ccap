@@ -1,0 +1,11 @@
+module omni.assert_fail;
+
+import core.stdc.stdio;
+
+int main() {
+    int x = 4;
+    printf("before fail x=%d\n", x);
+    assert(x == 5, "x must be five");
+    printf("after fail\n");
+    return 0;
+}

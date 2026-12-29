@@ -259,6 +259,9 @@ LIBTCCAPI int tcc_run(TCCState *s1, int argc, char **argv)
     fflush(stdout);
     fflush(stderr);
 
+    if (s1->do_omni && omni_run_begin(s1) < 0)
+        return -1;
+
     ret = tcc_setjmp(s1, main_jb, tcc_get_symbol(s1, top_sym));
     if (0 == ret) {
         ret = prog_main(argc, argv, envp);
@@ -268,6 +271,8 @@ LIBTCCAPI int tcc_run(TCCState *s1, int argc, char **argv)
 
     if (s1->dflag & 16 && ret) /* tcc -dt -run ... */
         fprintf(s1->ppfp, "[returns %d]\n", ret), fflush(s1->ppfp);
+    if (s1->do_omni)
+        omni_run_end(s1, ret);
     return ret;
 }
 
