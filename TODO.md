@@ -12,6 +12,9 @@
   call stack, variables + value history, stdout/stderr console, backward stepping
 - [x] Automated omni tests (line order, values/history, output streams,
   recursion/call stack, exit/failure finalization) on gcc and MSVC
+- [x] Post-hoc value editing + rerun: `-omni-override site:occurrence:var=hex`,
+  runtime override application, viewer Edit UI/value encoding and rerun command
+  generation
 - [x] Docs: README, doc/SPEC.md, doc/TUTORIAL.md, site updates for omni debugger
 
 ## Completed (current batch)

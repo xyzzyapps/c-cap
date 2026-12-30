@@ -498,6 +498,112 @@ button:disabled {
   font-weight: bold;
 }
 
+.var-row .var-edit {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+.edit-panel,
+.rerun-panel {
+  padding: 6px 10px;
+  font-family: var(--mono);
+  font-size: 11.5px;
+}
+
+.edit-title {
+  color: var(--ink);
+  font-weight: bold;
+  margin-bottom: 4px;
+}
+
+.edit-help,
+.rerun-note {
+  color: var(--muted);
+  margin: 4px 0;
+  line-height: 1.4;
+}
+
+.edit-input {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0;
+  padding: 4px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: #fff;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.edit-error {
+  color: var(--fail);
+  margin: 4px 0;
+  white-space: pre-wrap;
+}
+
+.edit-actions,
+.rerun-actions {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  margin: 5px 0;
+}
+
+.rerun-list {
+  margin: 4px 0;
+  border: 1px solid var(--border);
+  background: #fff;
+}
+
+.rerun-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 3px 6px;
+  border-bottom: 1px solid #eeeeea;
+}
+
+.rerun-row:last-child { border-bottom: 0; }
+
+.rerun-desc {
+  flex: 1 1 auto;
+  overflow-wrap: anywhere;
+}
+
+.rerun-remove {
+  flex: 0 0 auto;
+  padding: 1px 6px;
+  font-size: 10px;
+}
+
+.applied-overrides {
+  margin-bottom: 6px;
+  color: var(--muted);
+}
+
+.applied-overrides code {
+  color: var(--ink);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.rerun-command {
+  width: 100%;
+  box-sizing: border-box;
+  margin: 4px 0;
+  padding: 5px 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 2px;
+  background: #f4f4f0;
+  color: var(--ink);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.4;
+  resize: vertical;
+}
+
 .empty-note {
   padding: 6px 10px;
   color: #777;

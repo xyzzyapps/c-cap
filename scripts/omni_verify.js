@@ -76,8 +76,51 @@ function readExpect(pathValue) {
   return fs.readFileSync(pathValue, 'utf8').replace(/\r\n/g, '\n');
 }
 
+function verifyCodec(model) {
+  var api = require(path.join(__dirname, '..', 'omni', 'model.js'));
+  function enc(meta, text) { return api.encodeValue(meta, text); }
+  function edit(meta, hex) { return api.editableValue(meta, hex); }
+  var intMeta = { size: 4, type: { kind: 'int', size: 4, signed: 1 } };
+  assert(enc(intMeta, '5') === '05000000', 'codec: int 5 expected 05000000');
+  assert(enc(intMeta, '-1') === 'ffffffff', 'codec: int -1 expected ffffffff');
+  assert(edit(intMeta, '05000000') === '5', 'codec: editable int 5 wrong');
+  var uintMeta = { size: 4, type: { kind: 'int', size: 4, signed: 0 } };
+  assert(enc(uintMeta, '4294967295') === 'ffffffff', 'codec: uint max wrong');
+  var boolMeta = { size: 1, type: { kind: 'bool', size: 1 } };
+  assert(enc(boolMeta, 'true') === '01', 'codec: bool true wrong');
+  var charMeta = { size: 1, type: { kind: 'char', size: 1, signed: 1 } };
+  assert(enc(charMeta, "'A'") === '41', 'codec: char A wrong');
+  assert(enc(charMeta, "'A' (65)") === '41', 'codec: char display form wrong');
+  assert(edit(charMeta, '41') === "'A' (65)", 'codec: editable char wrong');
+  var enumMeta = { size: 4, type: { kind: 'enum', size: 4, signed: 1, values: [{ name: 'Second', value: 20 }] } };
+  assert(enc(enumMeta, 'Second') === '14000000', 'codec: enum name wrong');
+  assert(edit(enumMeta, '14000000') === 'Second', 'codec: editable enum wrong');
+  var floatMeta = { size: 4, type: { kind: 'float', size: 4 } };
+  assert(enc(floatMeta, '1.5') === '0000c03f', 'codec: float 1.5 wrong');
+  var doubleMeta = { size: 8, type: { kind: 'double', size: 8 } };
+  assert(enc(doubleMeta, '1.5') === '000000000000f83f', 'codec: double 1.5 wrong');
+  var ptrMeta = { size: 8, type: { kind: 'ptr', size: 8 } };
+  assert(enc(ptrMeta, 'null') === '0000000000000000', 'codec: null ptr wrong');
+  assert(enc(ptrMeta, '0x1234') === '3412000000000000', 'codec: ptr 0x1234 wrong');
+  var arrMeta = { size: 8, capture: 8, type: { kind: 'array', len: 2, size: 8, elem: { kind: 'int', size: 4, signed: 1 } } };
+  assert(edit(arrMeta, '0100000002000000') === 'hex:0100000002000000', 'codec: editable array wrong');
+  assert(enc(arrMeta, 'hex:0100000002000000') === '0100000002000000', 'codec: array hex wrong');
+  var threw = false;
+  try { enc(intMeta, 'notanumber'); } catch (e) { threw = true; }
+  assert(threw, 'codec: invalid int should throw');
+  threw = false;
+  try { enc(arrMeta, 'hex:01'); } catch (e) { threw = true; }
+  assert(threw, 'codec: short array hex should throw');
+  var args = model.buildRerunArgv([{ site: 2, occurrence: 1, varId: 3, hex: '2a000000' }]);
+  assert(args && args[1] === '-omni-override' && args[2] === '2:1:3=2a000000',
+    'codec: rerun argv wrong: ' + JSON.stringify(args));
+  assert(api.quoteCommandArg('a b') === '"a b"', 'codec: quoteCommandArg space wrong');
+  assert(api.quoteCommandArg('plain') === 'plain', 'codec: quoteCommandArg plain wrong');
+}
+
 function verifyBasic(model) {
   assert(model.exitCode === 0, 'basic: exit code expected 0, got ' + model.exitCode);
+  verifyCodec(model);
   assert(model.steps.length === 24, 'basic: expected 24 steps, got ' + model.steps.length);
   var expectedLines = [16, 17, 18, 19, 20, 21, 11, 12, 22,
                        20, 21, 11, 12, 22, 20, 21, 11, 12, 22, 20, 24];
@@ -97,6 +140,14 @@ function verifyBasic(model) {
 
   var v3 = varsByName(model, 3, mainFrame);
   assert(v3.letter && v3.letter.value === "'A' (65)", 'basic: char value expected A (65), got ' + (v3.letter && v3.letter.value));
+
+  assert(model.encodeValue(v0.total.id, '42') === '2a000000', 'basic: model.encodeValue(total) wrong');
+  assert(model.editableValue(v0.total.id, '2a000000') === '42', 'basic: model.editableValue(total) wrong');
+  assert(model.editableValue(v1.p.id, '0300000004000000') === 'hex:0300000004000000',
+    'basic: model.editableValue(struct) wrong');
+  assert(model.encodeValue(v2.nums.id, 'hex:010000000200000003000000') === '010000000200000003000000',
+    'basic: model.encodeValue(array hex) wrong');
+  assert(model.encodeValue(v3.letter.id, "'B'") === '42', 'basic: model.encodeValue(char) wrong');
 
   var iVar = null;
   var firstVars = model.getFrameVars(4, mainFrame);
@@ -133,6 +184,7 @@ function verifyBasic(model) {
   assert(vBefore.total && vBefore.total.value === '0', 'basic: total at first line 22 expected 0');
   var vLast = varsByName(model, 23, mainFrame);
   assert(vLast.total && vLast.total.value === '3', 'basic: total at return expected 3');
+  assert(model.steps[0].siteOccurrence === 1, 'basic: first line occurrence should be 1');
   assert(varsByName(model, 23, mainFrame).i === undefined, 'basic: i should be out of scope after loop');
   var totalId = vLast.total.id;
   var totalHist = model.getVarHistory(mainFrame, totalId);
@@ -193,6 +245,35 @@ function verifyAssertFail(model) {
   assert(model.steps[model.steps.length - 1].stream === 'stderr', 'assert_fail: last step should be stderr');
 }
 
+function verifyOverride(model) {
+  assert(model.exitCode === 0, 'override: exit expected 0, got ' + model.exitCode);
+  var steps7 = lineSteps(model, 7);
+  assert(steps7.length === 1, 'override: expected one line 7 event');
+  assert(steps7[0].siteOccurrence === 1, 'override: line 7 occurrence expected 1');
+  var v7 = varsByName(model, steps7[0].index);
+  assert(v7.x && v7.x.value === '5', 'override: x at line 7 expected 5, got ' + (v7.x && v7.x.value));
+  assert(v7.x && v7.x.hex === '05000000', 'override: x hex expected 05000000');
+  var meta = model.meta;
+  assert(Array.isArray(meta.argv) && meta.argv.length > 0, 'override: meta.argv missing');
+  assert(meta.argv.indexOf('-omni-override') >= 0, 'override: meta.argv missing -omni-override');
+  assert(Array.isArray(meta.overrides) && meta.overrides.length === 1, 'override: meta.overrides wrong');
+  assert(meta.overrides[0].slice(-9) === '=05000000', 'override: meta.overrides spec wrong: ' + meta.overrides[0]);
+  assert(typeof meta.cwd === 'string', 'override: meta.cwd missing');
+  checkStreams(model, { stdout: 'x=5\nfive\n', stderr: '' });
+}
+
+function verifyOverrideLoop(model) {
+  assert(model.exitCode === 0, 'override_loop: exit expected 0, got ' + model.exitCode);
+  var steps22 = lineSteps(model, 22);
+  assert(steps22.length === 3, 'override_loop: expected three line 22 events');
+  assert(steps22[1].siteOccurrence === 2, 'override_loop: second line 22 occurrence expected 2');
+  var v1 = varsByName(model, steps22[1].index);
+  var v2 = varsByName(model, steps22[2].index);
+  assert(v1.total && v1.total.value === '10', 'override_loop: total at second line 22 expected 10, got ' + (v1.total && v1.total.value));
+  assert(v2.total && v2.total.value === '12', 'override_loop: total at third line 22 expected 12, got ' + (v2.total && v2.total.value));
+  checkStreams(model, { stdout: 'i=0 total=0\ni=1 total=10\ni=2 total=12\n', stderr: '' });
+}
+
 function verifyGeneric(model, env) {
   assert(model.steps.length > 0, 'generic: no steps recorded');
   assert(lineEvents(model).length > 0, 'generic: no line events recorded');
@@ -225,6 +306,8 @@ function main() {
   else if (testCase === 'recursion') verifyRecursion(model);
   else if (testCase === 'exit') verifyExitCode(model);
   else if (testCase === 'assert_fail') verifyAssertFail(model);
+  else if (testCase === 'override') verifyOverride(model);
+  else if (testCase === 'override_loop') verifyOverrideLoop(model);
   else if (testCase === 'generic') verifyGeneric(model, process.env);
   else fail('unknown test case: ' + testCase);
   console.log('[+] ' + testCase + ': model checks passed (' + model.steps.length + ' steps, exit ' + model.exitCode + ')');

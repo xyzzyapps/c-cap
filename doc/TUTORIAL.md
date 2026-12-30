@@ -765,6 +765,19 @@ What you can do in the viewer:
   list, output events sit between the line events that produced them.
 - **Click source lines** that executed to jump to their last execution; executed
   lines are shaded and the current line is highlighted.
+- **Change a value and rerun** (post-hoc): pause on a line event, click `Edit`
+  on an active variable in the current frame, enter a new value, and click
+  `Stage override`. The viewer encodes the value and shows a rerun command
+  containing `-omni-override site:occurrence:var=hex`. Run that command from
+  the same directory, then click `Reload` (or use the newly opened viewer tab).
+  The program is re-run with the value changed before that line event executes,
+  so later output and control flow reflect your edit. You can stage several
+  edits before rerunning; applied overrides are recorded in `meta.js` and shown
+  in the viewer so you can chain further edits. Editing is available for the
+  currently executing frame's locals/parameters at line events; use
+  `hex:<bytes>` for arrays/structs whose full bytes were captured. If an edit
+  changes control flow, later line-event occurrence numbers in the new timeline
+  are computed fresh from the new run.
 
 Example: for a loop that prints three lines, the trace timeline contains the
 declaration line, each loop-condition/body iteration, the call/return lines and
@@ -773,5 +786,6 @@ watch variables and the console rewind to the previous iteration.
 
 Current scope: run-mode `.ccap` and literate `.md` sources, locals/parameters,
 single-threaded programs, and common stdio output calls (`printf`, `fprintf`,
-`puts`, `putchar`, `fputs`, `fputc`). Globals, heap field watches, raw OS writes,
-and standalone compiled executables are not recorded in this version.
+`puts`, `putchar`, `fputs`, `fputc`). Value editing is post-hoc via rerun
+(`-omni-override`), not live memory mutation. Globals, heap field watches, raw
+OS writes, and standalone compiled executables are not recorded in this version.

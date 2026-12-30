@@ -19,6 +19,169 @@
     return out;
   }
 
+  function bytesToHex(bytes) {
+    var s = '';
+    for (var i = 0; i < bytes.length; i++) {
+      s += ('0' + bytes[i].toString(16)).slice(-2);
+    }
+    return s;
+  }
+
+  function bigToLeHex(v, size) {
+    var out = '';
+    for (var i = 0; i < size; i++) {
+      out += ('0' + Number(v & 0xffn).toString(16)).slice(-2);
+      v >>= 8n;
+    }
+    return out;
+  }
+
+  function parseBigIntText(text) {
+    var t = String(text).trim();
+    if (!t) throw new Error('value is empty');
+    if (/^[+-]?0[xX][0-9a-fA-F]+$/.test(t)) {
+      var neg = t.charAt(0) === '-';
+      var body = t.replace(/^[+-]/, '');
+      var v = BigInt(body);
+      return neg ? -v : v;
+    }
+    if (/^[+-]?\d+$/.test(t)) return BigInt(t);
+    throw new Error('expected an integer');
+  }
+
+  function encodeIntegerLike(type, value, size) {
+    if (!size) size = type.size || 4;
+    var bits = BigInt(size * 8);
+    var min = type.signed ? -(1n << (bits - 1n)) : 0n;
+    var max = type.signed ? (1n << (bits - 1n)) - 1n : (1n << bits) - 1n;
+    if (value < min || value > max) {
+      throw new Error('value out of range for ' + (type.signed ? 'signed' : 'unsigned') +
+                      ' ' + (size * 8) + '-bit value');
+    }
+    var uv = value < 0n ? (1n << bits) + value : value;
+    return bigToLeHex(uv, size);
+  }
+
+  function floatToHex(num, size) {
+    var buf = new ArrayBuffer(8);
+    var dv = new DataView(buf);
+    if (size === 4) dv.setFloat32(0, num, true);
+    else dv.setFloat64(0, num, true);
+    return bytesToHex(new Uint8Array(buf).subarray(0, size));
+  }
+
+  function encodeValue(vmeta, text) {
+    if (!vmeta) throw new Error('unknown variable');
+    var type = vmeta.type || {};
+    var kind = type.kind || 'opaque';
+    var size = vmeta.size || type.size || 0;
+    var raw = String(text).trim();
+    if (/^hex:/i.test(raw)) {
+      var h = raw.slice(4).replace(/\s+/g, '');
+      if (!h || (h.length % 2) || !/^[0-9a-fA-F]+$/.test(h)) {
+        throw new Error('hex: expected an even number of hex digits');
+      }
+      if (size > 0 && h.length !== size * 2) {
+        throw new Error('hex: expected ' + size + ' bytes (' + (size * 2) + ' hex digits)');
+      }
+      return h.toLowerCase();
+    }
+    if (kind === 'array' || kind === 'struct' || kind === 'union' || kind === 'opaque') {
+      throw new Error('this type is not editable directly; use hex:<bytes>');
+    }
+    if (kind === 'int') {
+      return encodeIntegerLike(type, parseBigIntText(raw), size);
+    }
+    if (kind === 'enum') {
+      var vals = type.values || [];
+      for (var i = 0; i < vals.length; i++) {
+        if (String(vals[i].name) === raw) {
+          return encodeIntegerLike(type, BigInt(vals[i].value), size);
+        }
+      }
+      return encodeIntegerLike(type, parseBigIntText(raw), size);
+    }
+    if (kind === 'char') {
+      var m = /^'(.*)'(?:\s*\(\s*(-?\d+)\s*\))?$/.exec(raw);
+      if (m) {
+        var code;
+        if (m[2] !== undefined) {
+          code = parseInt(m[2], 10);
+        } else if (m[1].length === 1) {
+          code = m[1].charCodeAt(0);
+        } else {
+          var escapes = { '\\n': 10, '\\r': 13, '\\t': 9, '\\\\': 92, "\\'": 39, '\\"': 34, '\\0': 0 };
+          if (Object.prototype.hasOwnProperty.call(escapes, m[1])) code = escapes[m[1]];
+          else if (/^-?\d+$/.test(m[1])) code = parseInt(m[1], 10);
+          else throw new Error('expected a single character or character code');
+        }
+        return encodeIntegerLike(type, BigInt(code), size || 1);
+      }
+      return encodeIntegerLike(type, parseBigIntText(raw), size || 1);
+    }
+    if (kind === 'bool') {
+      var low = raw.toLowerCase();
+      if (low === 'true' || low === '1') return bigToLeHex(1n, size || 1);
+      if (low === 'false' || low === '0') return bigToLeHex(0n, size || 1);
+      throw new Error('expected true, false, 1, or 0');
+    }
+    if (kind === 'float' || kind === 'double') {
+      var fsize = kind === 'float' ? 4 : 8;
+      var low2 = raw.toLowerCase();
+      var num;
+      if (low2 === 'nan') num = NaN;
+      else if (low2 === 'inf' || low2 === '+inf' || low2 === 'infinity') num = Infinity;
+      else if (low2 === '-inf' || low2 === '-infinity') num = -Infinity;
+      else {
+        num = Number(raw);
+        if (raw === '' || Number.isNaN(num)) throw new Error('expected a number');
+      }
+      return floatToHex(num, fsize);
+    }
+    if (kind === 'ptr') {
+      if (raw.toLowerCase() === 'null' || raw === '0') return bigToLeHex(0n, size || 8);
+      var pv = parseBigIntText(raw);
+      if (pv < 0n) throw new Error('pointer value cannot be negative');
+      return encodeIntegerLike({ signed: 0, size: size || 8 }, pv, size || 8);
+    }
+    throw new Error('unsupported value kind: ' + kind);
+  }
+
+  function editableValue(vmeta, hex) {
+    if (!hex) return '';
+    var type = vmeta && vmeta.type ? vmeta.type : { kind: 'opaque' };
+    var kind = type.kind || 'opaque';
+    if (kind === 'array' || kind === 'struct' || kind === 'union' || kind === 'opaque') {
+      return 'hex:' + String(hex).toLowerCase();
+    }
+    return decodeValue(type, toBytes(hex), 0, 0);
+  }
+
+  function formatOverrideSpec(o) {
+    return o.site + ':' + o.occurrence + ':' + o.varId + '=' + o.hex;
+  }
+
+  function buildRerunArgv(meta, overrides) {
+    if (!meta || !Array.isArray(meta.argv) || !meta.argv.length) return null;
+    var extras = [];
+    for (var i = 0; i < (overrides || []).length; i++) {
+      var o = overrides[i];
+      if (o.overrideSpec) {
+        extras.push('-omni-override', o.overrideSpec);
+      } else {
+        extras.push('-omni-override', o.site + ':' + o.occurrence + ':' + o.varId + '=' + o.hex);
+      }
+    }
+    return [meta.argv[0]].concat(extras, meta.argv.slice(1));
+  }
+
+  function quoteCommandArg(arg) {
+    var s = String(arg);
+    if (s === '') return '""';
+    if (/^[A-Za-z0-9_@%+=:,./\\-]+$/.test(s)) return s;
+    return '"' + s.replace(/"/g, '\\"') + '"';
+  }
+
   function readUnsigned(bytes, off, size) {
     var v = 0n;
     for (var i = size - 1; i >= 0; i--) {
@@ -167,6 +330,7 @@
     var frameStack = [];
     var varHistory = Object.create(null);
     var stepsByLine = Object.create(null);
+    var siteCounts = Object.create(null);
     var lastSiteId = null;
 
     function snapshotStack() {
@@ -220,6 +384,8 @@
         }
         if (frame && site) frame.lastSite = ev.site;
         lastSiteId = ev.site;
+        var occ = (siteCounts[ev.site] || 0) + 1;
+        siteCounts[ev.site] = occ;
         var stack = snapshotStack();
         var lineKey = site ? (site.file + ':' + site.line) : null;
         if (lineKey) {
@@ -239,6 +405,7 @@
           stack: stack,
           currentSiteId: ev.site,
           varsChanged: changed,
+          siteOccurrence: occ,
           rawEventIndex: ei
         });
       } else if (ev.k === 'out') {
@@ -415,6 +582,10 @@
       stepForLineLast: stepForLineLast,
       lineSteps: lineSteps,
       decodeValue: decodeValue,
+      encodeValue: function (varId, text) { return encodeValue(vars[varId], text); },
+      editableValue: function (varId, hex) { return editableValue(vars[varId], hex); },
+      buildRerunArgv: function (overrides) { return buildRerunArgv(meta, overrides); },
+      quoteCommandArg: quoteCommandArg,
       _toBytes: toBytes
     };
   }
@@ -423,7 +594,12 @@
     buildModel: buildModel,
     decodeValue: decodeValue,
     formatChar: formatChar,
-    toBytes: toBytes
+    toBytes: toBytes,
+    encodeValue: encodeValue,
+    editableValue: editableValue,
+    formatOverrideSpec: formatOverrideSpec,
+    buildRerunArgv: buildRerunArgv,
+    quoteCommandArg: quoteCommandArg
   };
 
   if (typeof module !== 'undefined' && module.exports) {

@@ -1193,6 +1193,16 @@ LIBTCCAPI void tcc_delete(TCCState *s1)
     tcc_free(s1->outfile);
     tcc_free(s1->deps_outfile);
     tcc_free(s1->omni_outdir);
+    if (s1->omni_argv) {
+        for (i = 0; i < s1->omni_argc; i++)
+            tcc_free(s1->omni_argv[i]);
+        tcc_free(s1->omni_argv);
+    }
+    if (s1->omni_overrides) {
+        for (i = 0; i < s1->nb_omni_overrides; i++)
+            tcc_free(s1->omni_overrides[i]);
+        tcc_free(s1->omni_overrides);
+    }
     omni_ctx_free(s1);
 #if defined TCC_TARGET_MACHO
     tcc_free(s1->install_name);
@@ -1510,6 +1520,10 @@ static const char omni_helper_code[] =
     "static int __omni_frame_sp;\n"
     "static int __omni_line_open;\n"
     "static int __omni_line_first_var;\n"
+    "static int *__omni_site_counts;\n"
+    "static int __omni_site_cap;\n"
+    "static int __omni_cur_site = -1;\n"
+    "static int __omni_cur_occ;\n"
     "static char __omni_path_buf[1024];\n"
     "static const char *__omni_path;\n"
     "void __omni_set_path(const char *p) {\n"
@@ -1528,6 +1542,29 @@ static const char omni_helper_code[] =
     "    struct __OmniCache *next;\n"
     "} __OmniCache;\n"
     "static __OmniCache *__omni_cache;\n"
+    "\n"
+    "typedef struct __OmniOverride {\n"
+    "    int site;\n"
+    "    int occ;\n"
+    "    int var;\n"
+    "    int len;\n"
+    "    unsigned char *data;\n"
+    "    struct __OmniOverride *next;\n"
+    "} __OmniOverride;\n"
+    "static __OmniOverride *__omni_overrides;\n"
+    "\n"
+    "void __omni_add_override(int site, int occ, int var, const void *data, int len) {\n"
+    "    __OmniOverride *ov;\n"
+    "    if (occ < 1 || len <= 0 || !data) return;\n"
+    "    ov = (__OmniOverride*)malloc(sizeof(__OmniOverride));\n"
+    "    if (!ov) return;\n"
+    "    ov->data = (unsigned char*)malloc(len);\n"
+    "    if (!ov->data) { free(ov); return; }\n"
+    "    memcpy(ov->data, data, len);\n"
+    "    ov->site = site; ov->occ = occ; ov->var = var; ov->len = len;\n"
+    "    ov->next = __omni_overrides;\n"
+    "    __omni_overrides = ov;\n"
+    "}\n"
     "\n"
     "static void __omni_fputc(int c) {\n"
     "    char ch = (char)c;\n"
@@ -1619,6 +1656,20 @@ static const char omni_helper_code[] =
     "void __omni_line(int site) {\n"
     "    __omni_ensure();\n"
     "    if (!__omni_fp) return;\n"
+    "    if (site >= __omni_site_cap) {\n"
+    "        int nc = site + 64;\n"
+    "        int *na = (int*)realloc(__omni_site_counts, nc * sizeof(int));\n"
+    "        if (na) {\n"
+    "            memset(na + __omni_site_cap, 0, (nc - __omni_site_cap) * sizeof(int));\n"
+    "            __omni_site_counts = na;\n"
+    "            __omni_site_cap = nc;\n"
+    "        }\n"
+    "    }\n"
+    "    __omni_cur_site = site;\n"
+    "    if (site >= 0 && site < __omni_site_cap)\n"
+    "        __omni_cur_occ = ++__omni_site_counts[site];\n"
+    "    else\n"
+    "        __omni_cur_occ = 0;\n"
     "    __omni_close_line();\n"
     "    __omni_event_sep();\n"
     "    __omni_fputs(\"{\\\"k\\\":\\\"line\\\",\\\"fr\\\":\");\n"
@@ -1636,6 +1687,17 @@ static const char omni_helper_code[] =
     "    static const char hex[] = \"0123456789abcdef\";\n"
     "    if (!__omni_fp || !__omni_line_open || !ptr || size <= 0) return;\n"
     "    if (size > 1024) size = 1024;\n"
+    "    {\n"
+    "        __OmniOverride *ov = __omni_overrides;\n"
+    "        while (ov) {\n"
+    "            if (ov->site == __omni_cur_site && ov->occ == __omni_cur_occ && ov->var == var) {\n"
+    "                int n = ov->len < size ? ov->len : size;\n"
+    "                if (n > 0) memcpy((void*)ptr, ov->data, n);\n"
+    "                break;\n"
+    "            }\n"
+    "            ov = ov->next;\n"
+    "        }\n"
+    "    }\n"
     "    fr = __omni_cur_frame();\n"
     "    c = __omni_cache;\n"
     "    while (c) {\n"
@@ -2420,6 +2482,7 @@ enum {
     TCC_OPTION_no_refine_check,
     TCC_OPTION_omni_out,
     TCC_OPTION_omni_no_open,
+    TCC_OPTION_omni_override,
 };
 
 #define TCC_OPTION_HAS_ARG 0x0001
@@ -2467,6 +2530,7 @@ static const TCCOption tcc_options[] = {
     { "soname", TCC_OPTION_soname, TCC_OPTION_HAS_ARG },
     { "omni-out", TCC_OPTION_omni_out, TCC_OPTION_HAS_ARG },
     { "omni-no-open", TCC_OPTION_omni_no_open, 0 },
+    { "omni-override", TCC_OPTION_omni_override, TCC_OPTION_HAS_ARG },
     { "o", TCC_OPTION_o, TCC_OPTION_HAS_ARG },
     { "pthread", TCC_OPTION_pthread, 0},
     /* { "run", TCC_OPTION_run, TCC_OPTION_HAS_ARG | TCC_OPTION_NOSEP }, */
@@ -2678,6 +2742,14 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
     int optind = 1, empty = 1, x;
     char **argv = *pargv;
     int argc = *pargc;
+
+    if (!s->omni_argv && argc > 0 && argv && argv[0]) {
+        int i;
+        s->omni_argc = argc;
+        s->omni_argv = tcc_malloc(sizeof(char *) * argc);
+        for (i = 0; i < argc; i++)
+            s->omni_argv[i] = tcc_strdup(argv[i] ? argv[i] : "");
+    }
 
     s->link_optind = s->link_argc;
 
@@ -3030,6 +3102,10 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
             break;
         case TCC_OPTION_omni_no_open:
             s->omni_no_open = 1;
+            break;
+        case TCC_OPTION_omni_override:
+            dynarray_add(&s->omni_overrides, &s->nb_omni_overrides,
+                         tcc_strdup(optarg));
             break;
         case TCC_OPTION_HELP:
             x = OPT_HELP;

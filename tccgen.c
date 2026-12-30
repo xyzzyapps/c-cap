@@ -1327,6 +1327,27 @@ ST_FUNC int omni_write_meta_js(TCCState *s1, const char *path)
     cstr_cat(&cs, "{\"format\":\"ccap-omni-v1\",\"program\":", -1);
     omni_json_str(&cs, prog, -1);
 
+    {
+        char cwdbuf[1024];
+        if (!getcwd(cwdbuf, sizeof(cwdbuf)))
+            cwdbuf[0] = 0;
+        cstr_cat(&cs, ",\"cwd\":", -1);
+        omni_json_str(&cs, cwdbuf, -1);
+    }
+    cstr_cat(&cs, ",\"argv\":[", -1);
+    for (i = 0; s1 && s1->omni_argv && i < s1->omni_argc; i++) {
+        if (i)
+            cstr_ccat(&cs, ',');
+        omni_json_str(&cs, s1->omni_argv[i], -1);
+    }
+    cstr_cat(&cs, "],\"overrides\":[", -1);
+    for (i = 0; s1 && s1->omni_overrides && i < s1->nb_omni_overrides; i++) {
+        if (i)
+            cstr_ccat(&cs, ',');
+        omni_json_str(&cs, s1->omni_overrides[i], -1);
+    }
+    cstr_cat(&cs, "]", -1);
+
     cstr_cat(&cs, ",\"files\":[", -1);
     for (i = 0; ctx && i < ctx->nb_files; i++) {
         char *text;
@@ -1493,6 +1514,84 @@ static void omni_open_browser(const char *path)
 #endif
 }
 
+static int omni_hex_nibble(int c)
+{
+    if (c >= '0' && c <= '9')
+        return c - '0';
+    if (c >= 'a' && c <= 'f')
+        return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F')
+        return c - 'A' + 10;
+    return -1;
+}
+
+static int omni_parse_dec(const char **pp, int *out)
+{
+    const char *p = *pp;
+    long v = 0;
+    int n = 0;
+    while (*p >= '0' && *p <= '9') {
+        v = v * 10 + (*p - '0');
+        if (v > 1000000000L)
+            return 0;
+        p++;
+        n++;
+    }
+    if (!n)
+        return 0;
+    *pp = p;
+    *out = (int)v;
+    return 1;
+}
+
+static int omni_apply_overrides(TCCState *s1)
+{
+    int i;
+    void (*add_override)(int, int, int, const void *, int);
+    add_override = (void (*)(int, int, int, const void *, int))
+        tcc_get_symbol(s1, "__omni_add_override");
+    if (s1->nb_omni_overrides > 0 && !add_override) {
+        fprintf(stderr, "ccap: omni runtime helper is missing override support\n");
+        return -1;
+    }
+    for (i = 0; i < s1->nb_omni_overrides; i++) {
+        const char *spec = s1->omni_overrides[i];
+        const char *p = spec;
+        const char *hex;
+        int site = 0, occ = 0, var = 0, hlen, j;
+        unsigned char *buf;
+        if (!omni_parse_dec(&p, &site) || *p++ != ':' ||
+            !omni_parse_dec(&p, &occ) || *p++ != ':' ||
+            !omni_parse_dec(&p, &var) || *p++ != '=' ||
+            occ < 1) {
+            goto bad;
+        }
+        hex = p;
+        hlen = (int)strlen(hex);
+        if (hlen <= 0 || (hlen & 1)) {
+            goto bad;
+        }
+        buf = tcc_malloc(hlen / 2);
+        for (j = 0; j < hlen; j += 2) {
+            int hi = omni_hex_nibble((unsigned char)hex[j]);
+            int lo = omni_hex_nibble((unsigned char)hex[j + 1]);
+            if (hi < 0 || lo < 0) {
+                tcc_free(buf);
+                goto bad;
+            }
+            buf[j / 2] = (unsigned char)((hi << 4) | lo);
+        }
+        if (add_override)
+            add_override(site, occ, var, buf, hlen / 2);
+        tcc_free(buf);
+        continue;
+    bad:
+        fprintf(stderr, "ccap: invalid -omni-override '%s' (expected site:occurrence:var=hexbytes)\n", spec);
+        return -1;
+    }
+    return 0;
+}
+
 ST_FUNC int omni_run_begin(TCCState *s1)
 {
     struct OmniCtx *ctx;
@@ -1531,6 +1630,8 @@ ST_FUNC int omni_run_begin(TCCState *s1)
         fprintf(stderr, "ccap: failed to write '%s'\n", dst);
         return -1;
     }
+    if (omni_apply_overrides(s1) < 0)
+        return -1;
     snprintf(dst, sizeof(dst), "%s/events.js", outdir);
     {
         void (*set_path)(const char *) =

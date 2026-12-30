@@ -67,6 +67,16 @@ variable to browse its full value history, and view stdout/stderr up to the
 current timeline position. The program runs once; stepping backward reads
 recorded history lists instead of re-executing it.
 
+Post-hoc value editing is supported: at a line event, click `Edit` on an active
+variable in the currently executing frame, enter a new value (number, char,
+bool, enum name, float, pointer, or `hex:<bytes>`), and click `Stage override`.
+The viewer generates a rerun command containing
+`-omni-override site:occurrence:var=hex`. Run it from the same directory, then
+use `Reload` in the viewer (or the newly opened tab) to explore the new
+timeline; the override is applied before that line event executes, so later
+output and control flow reflect the change. Overrides can be chained across
+runs and are recorded in `meta.js`.
+
 Scope in this version: run-mode `.ccap` (and literate `.md`) sources; locals and
 parameters; single-threaded programs; common stdio output (`printf`, `fprintf`,
 `puts`, `putchar`, `fputs`, `fputc`). See [doc/SPEC.md](doc/SPEC.md) for the

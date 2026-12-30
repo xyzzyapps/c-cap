@@ -27,6 +27,7 @@
       <button id="btn-prev" type="button" title="Previous step (Left arrow)">&lt;</button>
       <button id="btn-next" type="button" title="Next step (Right arrow)">&gt;</button>
       <button id="btn-last" type="button" title="Last step (End)">&gt;|</button>
+      <button id="btn-reload" type="button" title="Reload trace files from disk">Reload</button>
     </div>
     <div class="button-group">
       <button id="btn-prev-line" type="button" title="Previous line event ([)">Prev line</button>
@@ -68,6 +69,11 @@
       <div class="state-section history-section">
         <div class="section-label" id="history-label">Value history</div>
         <div id="history-list" class="history-list"></div>
+      </div>
+      <div class="state-section edit-section">
+        <div class="section-label">Edit &amp; rerun</div>
+        <div id="edit-panel" class="edit-panel"></div>
+        <div id="rerun-panel" class="rerun-panel"></div>
       </div>
     </aside>
   </main>

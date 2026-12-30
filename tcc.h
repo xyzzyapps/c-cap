@@ -773,6 +773,10 @@ struct TCCState {
     unsigned char omni_no_open; /* with omni: do not open the browser */
     unsigned char omni_helper_compiled; /* if true, omni runtime helper was compiled */
     char *omni_outdir; /* option -omni-out */
+    char **omni_argv; /* original compiler command line (for omni rerun) */
+    int omni_argc;
+    char **omni_overrides; /* -omni-override specs */
+    int nb_omni_overrides;
     struct OmniCtx *omni; /* omniscient debugger metadata */
     /* warning switches */
     unsigned char warn_none;

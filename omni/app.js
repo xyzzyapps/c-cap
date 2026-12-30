@@ -39,7 +39,11 @@
     var varsLabel = $('vars-label');
     var historyList = $('history-list');
     var historyLabel = $('history-label');
+    var editPanel = $('edit-panel');
+    var rerunPanel = $('rerun-panel');
     var consoleOutput = $('console-output');
+    var editing = null;
+    var stagedOverrides = [];
     var traceRows = [];
     var sourceLinesCache = Object.create(null);
     var activeSourceFileId = 0;
@@ -289,6 +293,19 @@
       }
     }
 
+    function isVarEditable(v, frameId) {
+      var step = model.steps[currentStep];
+      if (!step || step.kind !== 'line' || step.frameId !== frameId) return false;
+      if (v.hex === null || v.hex === undefined) return false;
+      var vm = model.vars[v.id];
+      if (!vm) return false;
+      var kind = vm.type && vm.type.kind ? vm.type.kind : 'opaque';
+      if (kind === 'array' || kind === 'struct' || kind === 'union' || kind === 'opaque') {
+        return vm.capture === undefined || vm.size <= vm.capture;
+      }
+      return true;
+    }
+
     function renderVars() {
       clear(varsList);
       var frameId = inspectFrameId();
@@ -305,6 +322,7 @@
         varsList.appendChild(make('div', 'empty-note', 'No locals in scope at this point.'));
         return;
       }
+      var step = model.steps[currentStep];
       for (var i = 0; i < vars.length; i++) {
         var v = vars[i];
         var row = make('div', 'var-row');
@@ -322,6 +340,21 @@
             renderHistory();
           };
         })(v.id, frameId));
+        var editBtn = make('button', 'var-edit', 'Edit');
+        editBtn.type = 'button';
+        var canEdit = isVarEditable(v, frameId);
+        editBtn.disabled = !canEdit;
+        if (canEdit) editBtn.title = 'Edit this value at this line event and generate a rerun command';
+        else if (step && step.kind !== 'line') editBtn.title = 'Editing is available at line events';
+        else if (step && step.frameId !== frameId) editBtn.title = 'Edit values in the currently executing frame';
+        else editBtn.title = 'This value is not captured for editing';
+        editBtn.addEventListener('click', (function (fid, vv) {
+          return function (ev) {
+            ev.stopPropagation();
+            openEditor(fid, vv);
+          };
+        })(frameId, v));
+        row.appendChild(editBtn);
         varsList.appendChild(row);
       }
     }
@@ -392,6 +425,206 @@
       consoleOutput.scrollTop = consoleOutput.scrollHeight;
     }
 
+    // ---- value editing + post-hoc rerun --------------------------------
+    function openEditor(frameId, v) {
+      var step = model.steps[currentStep];
+      if (!isVarEditable(v, frameId)) return;
+      editing = {
+        frameId: frameId,
+        varId: v.id,
+        siteId: step.siteId,
+        occurrence: step.siteOccurrence,
+        stepIndex: currentStep,
+        line: step.site ? step.site.line : 0,
+        name: v.name,
+        originalHex: v.hex,
+        kind: v.type && v.type.kind ? v.type.kind : 'opaque'
+      };
+      renderEditPanel();
+      if (editPanel.scrollIntoView) {
+        try { editPanel.scrollIntoView({ block: 'nearest' }); } catch (e) { /* ignore */ }
+      }
+    }
+
+    function renderEditPanel() {
+      clear(editPanel);
+      if (!editing) {
+        editPanel.appendChild(make('div', 'empty-note', 'Select a line event, then click Edit on a current-frame variable to change its value.'));
+        return;
+      }
+      editPanel.appendChild(make('div', 'edit-title',
+        'Edit ' + editing.name + ' at step ' + editing.stepIndex +
+        ' (line ' + editing.line + ', occurrence ' + editing.occurrence + ')'));
+      var nonScalar = editing.kind === 'array' || editing.kind === 'struct' ||
+                      editing.kind === 'union' || editing.kind === 'opaque';
+      var helpText = nonScalar
+        ? 'Enter new raw bytes as hex:<bytes> for this variable.'
+        : "Enter a value (number, 'c', true/false, 0x..., or hex:<bytes>).";
+      editPanel.appendChild(make('div', 'edit-help', helpText));
+      var input = make('input', 'edit-input');
+      input.type = 'text';
+      input.spellcheck = false;
+      input.value = model.editableValue(editing.varId, editing.originalHex);
+      editPanel.appendChild(input);
+      var errorEl = make('div', 'edit-error');
+      errorEl.style.display = 'none';
+      editPanel.appendChild(errorEl);
+      var actions = make('div', 'edit-actions');
+      var stageBtn = make('button', '', 'Stage override');
+      stageBtn.type = 'button';
+      var cancelBtn = make('button', '', 'Cancel');
+      cancelBtn.type = 'button';
+      actions.appendChild(stageBtn);
+      actions.appendChild(cancelBtn);
+      editPanel.appendChild(actions);
+
+      function showError(msg) {
+        errorEl.textContent = msg;
+        errorEl.style.display = 'block';
+      }
+
+      function stage() {
+        var newHex;
+        try {
+          newHex = model.encodeValue(editing.varId, input.value);
+        } catch (e) {
+          showError(e.message || String(e));
+          return;
+        }
+        var rec = {
+          site: editing.siteId,
+          occurrence: editing.occurrence,
+          varId: editing.varId,
+          hex: newHex,
+          name: editing.name,
+          line: editing.line,
+          stepIndex: editing.stepIndex,
+          oldDisplay: model.formatValue(editing.varId, editing.originalHex),
+          newDisplay: model.formatValue(editing.varId, newHex)
+        };
+        var replaced = false;
+        for (var i = 0; i < stagedOverrides.length; i++) {
+          var o = stagedOverrides[i];
+          if (o.site === rec.site && o.occurrence === rec.occurrence && o.varId === rec.varId) {
+            stagedOverrides[i] = rec;
+            replaced = true;
+            break;
+          }
+        }
+        if (!replaced) stagedOverrides.push(rec);
+        editing = null;
+        renderEditPanel();
+        renderRerunPanel();
+      }
+
+      stageBtn.addEventListener('click', stage);
+      cancelBtn.addEventListener('click', function () {
+        editing = null;
+        renderEditPanel();
+      });
+      input.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); stage(); }
+        else if (e.key === 'Escape') { e.preventDefault(); editing = null; renderEditPanel(); }
+      });
+      setTimeout(function () { try { input.focus(); input.select(); } catch (e) { /* ignore */ } }, 0);
+    }
+
+    function copyTextarea(textarea, btn) {
+      function done(ok) {
+        var old = btn.textContent;
+        btn.textContent = ok ? 'Copied' : 'Select and copy';
+        setTimeout(function () { btn.textContent = old; }, 1600);
+      }
+      function fallback() {
+        var ok = false;
+        try {
+          textarea.focus();
+          textarea.select();
+          ok = document.execCommand('copy');
+        } catch (e) { ok = false; }
+        done(ok);
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(textarea.value).then(function () { done(true); }, fallback);
+      } else {
+        fallback();
+      }
+    }
+
+    function renderRerunPanel() {
+      clear(rerunPanel);
+      var applied = model.meta && Array.isArray(model.meta.overrides) ? model.meta.overrides : [];
+      if (applied.length) {
+        var appBox = make('div', 'applied-overrides');
+        appBox.appendChild(make('div', '', 'Applied overrides in this trace:'));
+        for (var ai = 0; ai < applied.length; ai++) {
+          appBox.appendChild(make('code', '', applied[ai]));
+          appBox.appendChild(document.createElement('br'));
+        }
+        rerunPanel.appendChild(appBox);
+      }
+      if (!stagedOverrides.length) {
+        if (!applied.length) {
+          rerunPanel.appendChild(make('div', 'empty-note',
+            'No staged edits. Click Edit on an active variable at a line step to change its value and generate a rerun command.'));
+        }
+        return;
+      }
+      rerunPanel.appendChild(make('div', 'edit-title', 'Staged edits:'));
+      var list = make('div', 'rerun-list');
+      for (var i = 0; i < stagedOverrides.length; i++) {
+        var o = stagedOverrides[i];
+        var row = make('div', 'rerun-row');
+        row.appendChild(make('span', 'rerun-desc',
+          'line ' + o.line + ' #' + o.occurrence + ': ' + o.name + ' ' +
+          o.oldDisplay + ' -> ' + o.newDisplay));
+        var rm = make('button', 'rerun-remove', 'Remove');
+        rm.type = 'button';
+        rm.addEventListener('click', (function (idx) {
+          return function () {
+            stagedOverrides.splice(idx, 1);
+            renderRerunPanel();
+          };
+        })(i));
+        row.appendChild(rm);
+        list.appendChild(row);
+      }
+      rerunPanel.appendChild(list);
+
+      var args = model.buildRerunArgv(stagedOverrides);
+      var commandText;
+      if (args) {
+        commandText = args.map(model.quoteCommandArg).join(' ');
+      } else {
+        commandText = stagedOverrides.map(function (o) {
+          return '-omni-override ' + model.quoteCommandArg(
+            o.site + ':' + o.occurrence + ':' + o.varId + '=' + o.hex);
+        }).join(' ');
+      }
+      var ta = document.createElement('textarea');
+      ta.className = 'rerun-command';
+      ta.rows = 3;
+      ta.readOnly = true;
+      ta.spellcheck = false;
+      ta.value = commandText;
+      rerunPanel.appendChild(ta);
+      var actions = make('div', 'rerun-actions');
+      var copyBtn = make('button', '', args ? 'Copy rerun command' : 'Copy override flags');
+      copyBtn.type = 'button';
+      copyBtn.addEventListener('click', function () { copyTextarea(ta, copyBtn); });
+      actions.appendChild(copyBtn);
+      rerunPanel.appendChild(actions);
+      var note = args
+        ? 'Run this command from the same directory as the original run, then reload this page (or use the new viewer tab).'
+        : 'Append these flags to your original ccap omni command, then reload this page.';
+      if (args && model.meta && model.meta.cwd) {
+        note = 'Run from: ' + model.meta.cwd + '\n' + note;
+      }
+      var noteEl = make('div', 'rerun-note', note);
+      noteEl.style.whiteSpace = 'pre-wrap';
+      rerunPanel.appendChild(noteEl);
+    }
+
     // ---- navigation -------------------------------------------------------
     function jumpKind(kind, dir) {
       for (var i = currentStep + dir; i >= 0 && i < model.steps.length; i += dir) {
@@ -408,6 +641,10 @@
       if (index < 0) index = 0;
       if (index > max) index = max;
       currentStep = index;
+      if (editing) {
+        editing = null;
+        renderEditPanel();
+      }
       var st = model.steps[index];
       var site = model.getCurrentSite(index);
       var targetFile = activeSourceFileId;
@@ -455,6 +692,8 @@
       renderVars();
       renderHistory();
       renderConsole();
+      renderEditPanel();
+      renderRerunPanel();
       // keep the active row visible even if it was filtered out
       if (st.kind === 'out' && !$('filter-output').checked) {
         // no-op: filters only hide trace rows
@@ -482,6 +721,7 @@
     $('btn-next-line').addEventListener('click', function () { jumpKind('line', 1); });
     $('btn-prev-out').addEventListener('click', function () { jumpKind('out', -1); });
     $('btn-next-out').addEventListener('click', function () { jumpKind('out', 1); });
+    $('btn-reload').addEventListener('click', function () { location.reload(); });
     $('filter-lines').addEventListener('change', applyTraceFilters);
     $('filter-output').addEventListener('change', applyTraceFilters);
 
@@ -521,6 +761,8 @@
       renderVars();
       renderHistory();
       renderConsole();
+      renderEditPanel();
+      renderRerunPanel();
     }
   }
 

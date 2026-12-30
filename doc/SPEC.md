@@ -313,6 +313,7 @@ ccap omni-view dir
 |--------|---------|
 | `-omni-out dir` | write the viewer bundle to `dir` (default `<stem>.omni` in cwd) |
 | `-omni-no-open` | record without opening the browser (`CCAP_OMNI_NO_OPEN=1` also suppresses opening) |
+| `-omni-override site:occurrence:var=hex` | overwrite a variable's bytes at a line event (repeatable; 1-based occurrence of that `site`) |
 | `omni-view dir` | open an existing bundle's `index.html` in the browser |
 
 Options may appear before or after the `omni` word but before the input file
@@ -335,12 +336,15 @@ fixtures and selected `test-d/` programs run by `python scripts/run_omni_tests.p
   → viewer: model.js builds timeline/frame/value histories; app.js renders UI
 ```
 
-`omni_run_begin()` writes `meta.js`, copies assets, resolves the helper symbol
-`__omni_set_path` and passes the events path to the helper. `omni_run_end()`
-resolves `__omni_finish`, calls it with the exit status reported by `tcc_run`
-(covering normal return, `return N`, `exit()` and runtime `assert` failures),
-then prints the bundle location and optionally opens the browser. If the
-viewer assets are missing, `ccap` reports an error before running the program.
+`omni_run_begin()` writes `meta.js` (including the original argv/cwd and any
+applied override specs), copies assets, resolves the helper symbols
+`__omni_set_path` and `__omni_add_override`, and passes the events path plus
+parsed override records to the helper. Invalid `-omni-override` specs are
+reported before the program runs. `omni_run_end()` resolves `__omni_finish`,
+calls it with the exit status reported by `tcc_run` (covering normal return,
+`return N`, `exit()` and runtime `assert` failures), then prints the bundle
+location and optionally opens the browser. If the viewer assets are missing,
+`ccap` reports an error before running the program.
 
 ### Instrumentation semantics
 
@@ -384,6 +388,12 @@ For each instrumented `.ccap` / literate source function (`gen_function`):
 - Frame stack (`__omni_enter` / `__omni_leave` with monotonic frame IDs),
   line event writer, per-`(frame, var)` byte cache that emits only changed
   variable values, JSON string escaping, and `__omni_finish(code)`.
+- Post-hoc override support: `__omni_line(site)` increments a per-site
+  occurrence counter; `__omni_add_override(site, occurrence, var, bytes, len)`
+  stores override bytes before the run; when `__omni_val(var, ptr, size)` is
+  called at the matching `(site, occurrence, var)`, it overwrites `ptr` with
+  the override bytes before snapshotting and before the statement executes.
+  The most recently added matching override wins.
 - stdout/stderr wrappers for `printf`, `fprintf`, `puts`, `putchar`, `fputs`
   and `fputc`. Each call formats the output, records an output event tagged
   with stream id 1 (stdout) or 2 (stderr), then forwards it to the real stream
@@ -399,6 +409,9 @@ For each instrumented `.ccap` / literate source function (`gen_function`):
 {
   "format": "ccap-omni-v1",
   "program": "stem",
+  "cwd": "C:/work/project",
+  "argv": ["ccap.exe", "-omni-out", "trace", "omni", "program.ccap"],
+  "overrides": ["1:1:3=05000000"],
   "files": [{"path": "...", "text": "original source text"}],
   "functions": [{"name": "main", "file": 0, "line": 15}],
   "vars": [
@@ -434,8 +447,9 @@ so recursive calls have distinct histories.
 
 `omni/model.js` is a pure JS layer (also exported for Node tests):
 
-- Builds `steps` containing only line and output events; each step stores a
-  stack snapshot of `{frameId, fn, siteId}` (top last) and the current site.
+- Builds `steps` containing only line and output events; each line step stores
+  a stack snapshot of `{frameId, fn, siteId}` (top last), the current site, and
+  `siteOccurrence` (1-based occurrence count of that site in this run).
 - Maintains `varHistory["frame:varId"]` arrays of `{step, hex}` entries from
   line-event deltas; `getValueHex` / `getFrameVars` use binary search for the
   latest entry with `step <= requestedStep`, giving O(log n) state-at-time
@@ -446,13 +460,51 @@ so recursive calls have distinct histories.
   bitfields, opacity/truncation fallback), exposes value histories,
   `collectOutput(step, filter)` for stdout/stderr console reconstruction, and
   line-index lookup for jumping from source lines.
+- Value editing helpers: `encodeValue(vmeta, text)` parses and encodes scalar
+  values (int/char/bool/enum/float/double/ptr, with `hex:<bytes>` for any type)
+  into little-endian hex bytes with range checks; `editableValue(vmeta, hex)`
+  formats a current value for editing;
+  `buildRerunArgv(meta, stagedOverrides)` inserts `-omni-override` flags into
+  the original `meta.argv`; `quoteCommandArg(arg)` quotes command-line args.
 - `omni/app.js` renders the header/exit badge, toolbar (first/prev/next/last,
-  prev/next line, prev/next output, slider, keyboard shortcuts), trace list
-  with line/output filters, source tabs and line highlighting/executed shading,
-  clickable call stack and variable inspector with value-history jumps, and a
-  console pane with All/stdout/stderr filters. `omni/style.css` is the light
-  retro theme. Assets are copied into the build output by CMake; `ccap` locates
-  them via `CCAPROOT/omni`, the compiler lib path, or `./omni`.
+  prev/next line, prev/next output, Reload, slider, keyboard shortcuts), trace
+  list with line/output filters, source tabs and line highlighting/executed
+  shading, clickable call stack and variable inspector with value-history jumps,
+  an Edit & rerun panel (Edit button per editable variable, value input, staged
+  override list, generated rerun command with Copy button), and a console pane
+  with All/stdout/stderr filters. `omni/style.css` is the light retro theme.
+  Assets are copied into the build output by CMake; `ccap` locates them via
+  `CCAPROOT/omni`, the compiler lib path, or `./omni`.
+
+### Post-hoc value edits and rerun
+
+The viewer supports non-live, post-hoc edits:
+
+1. At a line event, click `Edit` on an active variable. Editing is enabled only
+   for variables of the frame executing that line event (the current/top frame)
+   with a captured value; arrays/structs can be edited via `hex:<bytes>` when
+   their full size was captured.
+2. Enter a new value. `encodeValue` validates type/range and produces
+   little-endian bytes. Clicking `Stage override` records
+   `(site, occurrence, varId, hex)`. Multiple edits can be staged; staging the
+   same target again replaces it.
+3. The viewer builds a rerun command from `meta.argv` with
+   `-omni-override site:occurrence:var=hex` flags inserted, plus the original
+   working directory (`meta.cwd`). Copy the command, run it (same directory),
+   then click `Reload` or use the newly opened viewer tab.
+4. On rerun, `__omni_line` counts occurrences per site; at the matching
+   occurrence, `__omni_val` copies the override bytes into the local variable
+   before snapshotting. The new trace shows the edited value at that line event,
+   and later statements/output/control flow reflect the change. Applied specs
+   are recorded in `meta.js` (`overrides` plus the original `argv`), so chained
+   edits retain earlier flags and the viewer lists applied overrides.
+
+Targeting is deterministic for single-threaded programs: identical prefix
+execution yields the same site IDs and occurrence numbers. An edit that changes
+control flow can shift later occurrences; subsequent edits target occurrences
+in the new trace. Raw `-omni-override` options can also be passed on the CLI
+without the viewer. This is not live memory mutation: the program has already
+exited, and each edit requires a rerun.
 
 ### Known limitations (omni v1)
 
@@ -478,6 +530,14 @@ so recursive calls have distinct histories.
   trace list rendering is not virtualized.
 - Browser auto-open uses the platform shell (`cmd /c start`, `open`,
   `xdg-open`); `-omni-no-open`/`CCAP_OMNI_NO_OPEN` disables it.
+- Value editing is post-hoc via rerun, not live mutation. Only active
+  locals/parameters of the currently executing frame at line events can be
+  edited; arrays/structs require captured full bytes and `hex:<bytes>`. Staged
+  edits require copying/running the generated command manually from the static
+  viewer; there is no in-browser process spawn or live memory write. Reruns
+  overwrite the bundle directory; reload the viewer (or use the new tab). An
+  edit changing control flow can shift later occurrence targets; overrides that
+  never match a line event have no effect.
 
 ---
 
@@ -488,8 +548,9 @@ python scripts/run_ported_tests.py
 # 123 passed (000–125; skip 059/064/066/067 examples)
 
 python scripts/run_omni_tests.py
-# 7 passed: omni/basic, recursion, exit_code, assert_fail, defer_contracts,
-#           literate, recursion_and_nested (requires Node for model checks)
+# 10 passed: omni/basic, recursion, exit_code, assert_fail, defer_contracts,
+#            literate, recursion_and_nested, override_value, override_loop,
+#            override_invalid (requires Node for model checks)
 ```
 
 | Tests | Area |

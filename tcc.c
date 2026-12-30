@@ -67,6 +67,7 @@ static const char help[] =
     "  omni-view dir  open a saved omni viewer bundle in the browser\n"
     "  -omni-out dir   with omni: write the viewer bundle to dir\n"
     "  -omni-no-open   with omni: do not open the browser\n"
+    "  -omni-override site:occ:var=hex  with omni: overwrite a variable at a line event\n"
     "  -g           generate stab runtime debug info\n"
     "  -gdwarf[-x]  generate dwarf runtime debug info\n"
 #ifdef TCC_TARGET_PE

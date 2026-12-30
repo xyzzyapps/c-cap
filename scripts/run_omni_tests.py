@@ -6,6 +6,7 @@ line order, frames, variable values/history, backward state lookup, output
 captures, and exit finalization.
 """
 
+import json
 import os
 import shutil
 import subprocess
@@ -110,6 +111,22 @@ def check_bundle(outdir, expect_events=True):
     html = open(os.path.join(outdir, "index.html"), encoding="utf-8").read()
     for script in ["meta.js", "events.js", "model.js", "app.js"]:
         check(script in html, "index.html does not load %s" % script)
+
+
+def load_meta_js(outdir):
+    raw = open(os.path.join(outdir, "meta.js"), encoding="utf-8").read()
+    prefix = "window.__CCAP_OMNI_META__ = "
+    start = raw.index(prefix) + len(prefix)
+    end = raw.rindex(";")
+    return json.loads(raw[start:end])
+
+
+def load_events_js(outdir):
+    raw = open(os.path.join(outdir, "events.js"), encoding="utf-8").read()
+    prefix = "window.__CCAP_OMNI_EVENTS__ = "
+    start = raw.index(prefix) + len(prefix)
+    end = raw.rindex("];") + 1
+    return json.loads(raw[start:end])
 
 
 def run_omni(case_name, source, outdir=None, case="generic", extra_args=None,
@@ -240,6 +257,88 @@ def case_recursion_and_nested():
     run_existing_case("nested_fn", "086_test_nested_functions.ccap")
 
 
+def case_override_value():
+    src = os.path.join(_TEST_OMNI_DIR, "override.ccap")
+    init_dir, _ = run_omni("override_init", src, expected_stdout="x=1\n")
+    meta = load_meta_js(init_dir)
+    main_fn = next(i for i, f in enumerate(meta["functions"]) if f["name"] == "main")
+    site = next(i for i, s in enumerate(meta["sites"])
+                if s["fn"] == main_fn and s["line"] == 7)
+    xvar = next(i for i, v in enumerate(meta["vars"])
+                if v["name"] == "x" and v["fn"] == main_fn)
+    spec = "%d:1:%d=05000000" % (site, xvar)
+    outdir = os.path.join(temp_root, "out-override")
+    cmd = [ccap_exe, "-omni-no-open", "-omni-out", outdir,
+           "-I", _TEST_D_DIR, "-omni-override", spec, "omni", src]
+    res = run(cmd)
+    check(res.returncode == 0,
+          "override: exit %d != 0\n%s" % (res.returncode, res.stderr))
+    check(res.stdout.replace("\r\n", "\n") == "x=5\nfive\n",
+          "override: stdout mismatch: %r" % res.stdout)
+    check_bundle(outdir)
+    meta2 = load_meta_js(outdir)
+    check(meta2.get("overrides") == [spec],
+          "override: meta.overrides mismatch: %r" % meta2.get("overrides"))
+    check("-omni-override" in meta2.get("argv", []) and spec in meta2.get("argv", []),
+          "override: meta.argv missing override args: %r" % meta2.get("argv"))
+    check(isinstance(meta2.get("cwd"), str) and len(meta2.get("cwd")) > 0,
+          "override: meta.cwd missing")
+    v = run([node_exe, _VERIFY_JS, outdir, "override"], cwd=_ROOT, env=base_env)
+    check(v.returncode == 0,
+          "override: model verification failed:\n%s\n%s" % (v.stdout, v.stderr))
+
+
+def case_override_loop():
+    src = os.path.join(_TEST_OMNI_DIR, "basic.ccap")
+    basic_out = "i=0 total=0\ni=1 total=1\ni=2 total=3\n"
+    init_dir, _ = run_omni("override_loop_init", src, expected_stdout=basic_out)
+    meta = load_meta_js(init_dir)
+    events = load_events_js(init_dir)
+    main_fn = next(i for i, f in enumerate(meta["functions"]) if f["name"] == "main")
+    site = next(i for i, s in enumerate(meta["sites"])
+                if s["fn"] == main_fn and s["line"] == 22)
+    total_id = next(i for i, v in enumerate(meta["vars"])
+                    if v["name"] == "total" and v["fn"] == main_fn)
+    occurrences = 0
+    for ev in events:
+        if ev.get("k") == "line" and ev.get("site") == site:
+            occurrences += 1
+            if occurrences == 2:
+                break
+    check(occurrences == 2, "override_loop: expected 2 occurrences of line 22")
+    spec = "%d:2:%d=0a000000" % (site, total_id)
+    outdir = os.path.join(temp_root, "out-override-loop")
+    cmd = [ccap_exe, "-omni-no-open", "-omni-out", outdir,
+           "-I", _TEST_D_DIR, "-omni-override", spec, "omni", src]
+    res = run(cmd)
+    expected = "i=0 total=0\ni=1 total=10\ni=2 total=12\n"
+    check(res.returncode == 0,
+          "override_loop: exit %d != 0\n%s" % (res.returncode, res.stderr))
+    got = res.stdout.replace("\r\n", "\n")
+    check(got == expected,
+          "override_loop: stdout mismatch:\nexpected %r\ngot %r" % (expected, got))
+    check_bundle(outdir)
+    meta2 = load_meta_js(outdir)
+    check(meta2.get("overrides") == [spec],
+          "override_loop: meta.overrides mismatch: %r" % meta2.get("overrides"))
+    v = run([node_exe, _VERIFY_JS, outdir, "override_loop"], cwd=_ROOT, env=base_env)
+    check(v.returncode == 0,
+          "override_loop: model verification failed:\n%s\n%s" % (v.stdout, v.stderr))
+
+
+def case_override_invalid():
+    src = os.path.join(_TEST_OMNI_DIR, "override.ccap")
+    outdir = os.path.join(temp_root, "out-override-invalid")
+    cmd = [ccap_exe, "-omni-no-open", "-omni-out", outdir,
+           "-I", _TEST_D_DIR, "-omni-override", "bad", "omni", src]
+    res = run(cmd)
+    check(res.returncode != 0, "override_invalid: expected nonzero exit")
+    check("invalid -omni-override" in res.stderr,
+          "override_invalid: stderr missing error: %r" % res.stderr)
+    check(res.stdout == "",
+          "override_invalid: program should not run: %r" % res.stdout)
+
+
 for test_name, fn in [
     ("basic", case_basic),
     ("recursion", case_recursion),
@@ -248,6 +347,9 @@ for test_name, fn in [
     ("defer_contracts", case_defer_contracts),
     ("literate", case_literate),
     ("recursion_and_nested", case_recursion_and_nested),
+    ("override_value", case_override_value),
+    ("override_loop", case_override_loop),
+    ("override_invalid", case_override_invalid),
 ]:
     test(test_name, fn)
 
