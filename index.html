@@ -336,7 +336,7 @@ uint t = GetTickCount();   // resolved dynamically</code></pre>
         <article class="feature-card reveal" data-cat="tooling">
           <div class="card-top"><span class="card-tag">Tooling</span></div>
           <h3>CLI &amp; diagnostics</h3>
-          <p><code>ccap build</code>, <code>run</code>, and <code>compile</code> with line tracing, leak checks, JSON diagnostics, version flags, an omniscient timeline debugger, and a test runner shortcut.</p>
+          <p><code>ccap build</code>, <code>run</code>, and <code>compile</code> with line tracing, leak checks, JSON diagnostics, version flags, an omniscient timeline debugger with post-hoc value edits and rerun, and a test runner shortcut.</p>
           <pre><code class="js-code">$ ccap run hello.ccap
 $ ccap omni app.ccap
 $ ccap -trace run app.ccap
@@ -721,6 +721,7 @@ hello from c cap
           <div class="flag-row">
             <span><code>ccap omni</code></span>
             <span><code>-omni-out</code></span>
+            <span><code>-omni-override</code></span>
             <span><code>-trace</code></span>
             <span><code>-check-leaks</code></span>
             <span><code>-json-errors</code></span>
