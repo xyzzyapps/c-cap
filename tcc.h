@@ -1773,6 +1773,8 @@ ST_FUNC void gen_cvt_csti(int t);
 #ifdef TCC_TARGET_LLVM
 ST_FUNC void gen_opl(int op);
 ST_FUNC void gen_cvt_sxtw(void);
+ST_FUNC void gen_va_start(void);
+ST_FUNC void llvm_debug_line(TCCState *s1, const char *filename, int line);
 ST_FUNC int tcc_output_llvm(TCCState *s1, const char *filename);
 #endif
 

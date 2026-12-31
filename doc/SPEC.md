@@ -66,7 +66,7 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 | `fnptr` | **Works** | `081` |
 | `move T*` | **Works** | transfer; use-after-move warnings; `087`, `096` |
 | `shared T*` | **Partial** | borrow-conflict warnings; `076` |
-| `atomic` / `thread_local` / `alignas` / `alignof` | **Works** | C11 keyword aliases (`thread_local` native build only); `125` |
+| `atomic` / `thread_local` / `alignas` / `alignof` | **Works** | C11 keyword aliases (`thread_local` requires a compiled build or `ccap-llvm`; native `ccap run` does not support TLS); `125` |
 | `class` | **Works** | synonym for `struct`; `092` |
 | `refined T Name where (pred)` | **Works** | `089`, `090` |
 | `invariant (pred)` in `struct` | **Works** | checked on field store / assign / param / return; `100`, `101` |
@@ -112,7 +112,7 @@ Vs standard D: no `foreach` / templates; no `.d` activation; array init uses `{ 
 | `-check-leaks` | **Works** | `079` |
 | `-no-refine-check` | **Works** | disables refined-type runtime checks |
 | `ccap omni file.ccap` / `omni-view dir` | **Works** | omniscient timeline viewer; bundle in `<stem>.omni/`; `-omni-out`, `-omni-no-open` |
-| `ccap-llvm` LLVM IR target | **Works** | emits textual `.ll`; `llvm-as`/`llc`/`clang`; core subset + dialect lowering |
+| `ccap-llvm` LLVM IR target | **Works** | emits textual `.ll`; `llvm-as`/`llc`/`clang`; core subset + dialect lowering, C ABI interop, variadic definitions, `__atomic_*`, TLS, `-g` DI metadata |
 | DLL search beyond CWD | **Works** | exe dir + `PATH` (PE) |
 | CMake x86_64 / i386 / arm / arm64 | **Works** | WIN32 / ELF / MACHO |
 
@@ -321,8 +321,10 @@ pointer/size model and relocation constants needed by generic code.
 - Frame model: `loc` offsets (negative locals/parameters) are addressed
   relative to `%frame_base`, a GEP into one function-wide `%frame` alloca sized
   at epilog time from the final `loc`. Parameters are spilled in the prolog;
-  struct parameters are passed as pointers (`gfunc_sret` always returns 0 and
-  struct returns use a hidden pointer parameter stored at `func_vc`).
+  small struct parameters are received as integer scalars and stored into the
+  frame, large struct parameters are received as `ptr` values stored as frame
+  slots, and large struct returns use a hidden pointer parameter stored at
+  `func_vc`.
 - Control flow: TinyCC `ind` offsets are monotonic token positions mapped to
   `(basic block, instruction index)` positions. `gjmp`/`gjmp_cond` create
   placeholder branch records with patch chains (`gjmp_append`/`gsym_addr`
@@ -332,38 +334,86 @@ pointer/size model and relocation constants needed by generic code.
   values use `%vjmp_slot` with explicit taken/fallthrough blocks. The x86
   `CODE_OFF` suppression behavior is mirrored for `VT_JMP` materialization.
 - Functions and calls: `gfunc_prolog` emits LLVM function headers/signatures
-  from the TinyCC function type, stores incoming parameters into frame slots,
-  and sets up the hidden struct-return pointer. `gfunc_call` evaluates
-  arguments right-to-left through `gv()`, applies default promotions for
-  variadic/old-style calls, handles indirect calls through `inttoptr`, emits
+  from the TinyCC function type (dso_local for exported functions, internal for
+  STB_LOCAL/static functions), stores incoming parameters into frame slots,
+  and sets up the hidden struct-return pointer when required. `gfunc_call`
+  evaluates arguments right-to-left through `gv()`, applies default promotions
+  for variadic/old-style calls, handles indirect calls through `inttoptr`, emits
   an explicit function type on calls, and stores scalar results into the
   return virtual register. External calls produce LLVM `declare`s (merged by
   name); unknown-prototype/helper calls derive their call type from actual
-  arguments. `gfunc_sret` returns 0 for structs so internal struct returns are
-  ABI-consistent through a hidden pointer.
-- Globals and data: at output time each allocated non-executable section is
-  emitted as one internal LLVM global (`@__ccap_s<N>`). Sections without
-  relocations become `[N x i8]` constants/zeroinitializer; sections with
+  arguments.
+- C ABI interop (clang-linked C, Windows x64): on PE builds
+  `ll_small_struct_abi_size()` classifies structs of size 1, 2, 4, or 8 bytes
+  as scalar integer values (`i8`/`i16`/`i32`/`i64`) for both parameters and
+  returns; `ll_param_llvm_type()`/`gfunc_sret()` apply this consistently to
+  definitions, direct calls, and function-pointer calls. Larger structs are
+  passed as `ptr` and returned through the hidden sret pointer. On non-PE
+  builds all structs use pointer parameters and hidden sret returns. Defined
+  data symbols are exported as LLVM aliases to their internal section global
+  (`@name = alias ... @__ccap_s<N>`), `static` data/functions are `internal`,
+  unresolved extern data becomes `external global i8`, and external TLS data
+  becomes `external thread_local global i8`. Callbacks passed to C use the same
+  entry-point signatures (`dso_local`, system ABI types).
+- Variadic function definitions (`TCC_TARGET_LLVM` + PE): TCC's Windows x64
+  `va_list` (`char *`) and `__builtin_va_arg` macro are used. The frontend adds
+  `TOK_builtin_va_start` for the LLVM target; `parse_builtin_params(0, "ee")`
+  plus `gen_va_start()` drops the `last` expression and lowers the call to
+  `llvm.va_start.p0(ptr %ap.local)`. The declaration is emitted once per module
+  as `declare void @llvm.va_start.p0(ptr)`. Non-PE variadic definitions fail
+  with an explicit "LLVM IR target: defining variadic functions is only
+  supported on Windows x64" error.
+- Atomic builtins: `tccgen.c`'s `parse_atomic()` lowers `__atomic_*` calls to
+  helper names `__atomic_<op>_<size>`; `gfunc_call()` detects those direct
+  calls and hands the argument values/types to `ll_try_emit_atomic()`.
+  Supported operations: `store`, `load`, `exchange`, `compare_exchange`,
+  `fetch_{add,sub,or,xor,and,nand}`, and `{add,sub,or,xor,and,nand}_fetch`
+  for sizes 1/2/4/8. They lower inline to LLVM `store atomic`, `load atomic`,
+  `atomicrmw` (`xchg`/`add`/`sub`/`or`/`xor`/`and`/`nand`), and `cmpxchg` with
+  `seq_cst` ordering and natural alignment (memory-order arguments are ignored;
+  `compare_exchange` loads the expected value, performs `cmpxchg`, writes the
+  old value back to the expected pointer, returns the i1 success flag as i64,
+  and ignores the weak flag). Unrecognized `__atomic_*` helpers report an
+  explicit error. Other builtins are emitted as normal external calls.
+- TLS: `SHF_TLS` sections are skipped by the generic section/alias emitters.
+  `ll_emit_tls_globals()` scans TLS section symbols and emits named
+  `thread_local` globals with either byte-string or packed-relocation
+  initializers (matching the normal section emitter's relocation strategy);
+  local/non-exportable TLS symbols get deterministic internal names
+  (`__ccap_tls_<symidx>`). Symbol addresses go through
+  `llvm.threadlocal.address.p0(ptr @sym)` before GEP/load/store, and external
+  TLS references emit `@name = external thread_local global i8`. Both
+  `__thread` and the `thread_local` alias work; native `ccap run` still rejects
+  TLS at runtime, while compiled native and `ccap-llvm` executables work.
+- Globals and data: at output time each allocated non-executable non-TLS
+  section is emitted as one internal LLVM global (`@__ccap_s<N>`). Sections
+  without relocations become `[N x i8]` constants/zeroinitializer; sections with
   relocations become packed structs `<{ [gap x i8], ptr, ... }>` with
   `getelementptr` constant expressions for target symbols (including section
   offsets/addends). `SHN_COMMON` symbols become named zero-initialized globals.
-  Names referenced before definition are resolved with LLVM aliases into the
-  section global; unresolved data symbols become `external global i8`.
+  Exported data symbols become LLVM aliases into the section global; unresolved
+  data symbols become `external global i8`; unreferenced/static symbols stay
+  internal.
 - Types: `char`/`_Bool` -> i8, `short` -> i16, `int`/`enum` -> i32,
   `long long` -> i64, pointers/function pointers -> `ptr`, `float` -> float,
   `double` -> double. Structs/unions/bitfields/arrays are lowered through
   address/offset operations (`gen_struct_copy` uses
   `llvm.memmove.p0.p0.i64`). On Windows/TCC PE builds `long double` is handled
   by the frontend's double-for-long-double mapping; on non-PE builds long
-  double operations report an explicit error. Struct parameters are passed as
-  pointers and struct returns use a hidden pointer (consistent between
-  `ccap-llvm`-compiled definitions and calls); the platform C ABI for external
-  functions taking/returning small structs by value is not implemented.
+  double operations report an explicit error.
+- Debug info (`-g`): `tccdbg.c`'s `tcc_debug_line()` calls the target hook
+  `llvm_debug_line(s1, filename, line)` when `TCC_TARGET_LLVM` is defined.
+  `targets/llvm/llvm-gen.c` records files/lines and, when `-g`/`do_debug` is
+  active, emits `!DICompileUnit`, `!DIFile`, `!DISubprogram` (per function),
+  `!DISubroutineType`, and `!DILocation` nodes plus `!llvm.dbg.cu` and
+  `!llvm.module.flags` (`Debug Info Version` 3, `wchar_size` 2). Every emitted
+  instruction in a function gets a `!dbg !N` location tag. This is file/line/
+  function-level metadata only (no local variable, type, or scope DI nodes).
 - Error handling: native `run` and `omni` are rejected at CLI parse time with
-  an LLVM-target message; `-g` debug info is rejected at output; TLS,
-  atomics, inline asm, variadic function definitions, and non-PE long double
-  fail with explicit "LLVM IR target: ..." diagnostics. VLAs remain rejected
-  by the dialect parser. The native `ccap` target is unaffected.
+  an LLVM-target message; inline asm, non-PE long double, non-PE variadic
+  definitions, unsupported atomic helpers, and unsupported constructs fail
+  with explicit "LLVM IR target: ..." diagnostics. VLAs remain rejected by the
+  dialect parser. The native `ccap` target is unaffected.
 
 #### Testing
 
@@ -371,8 +421,14 @@ pointer/size model and relocation constants needed by generic code.
 `ccap-llvm`, validates the result with `llvm-as`, emits an object with `llc`,
 links it with `clang` (`-lmsvcrt-os` on Windows MSYS2 UCRT), runs it, and
 compares normalized stdout and exit status against native `ccap run` on the
-same source. It also checks explicit error fixtures in `test-llvm/errors/` and
-CLI rejections (`run`, `omni`, `-g`).
+same source (fixtures with a `.expect` file, such as TLS, compare against that
+file instead when native `run` cannot execute them). It also checks explicit
+error fixtures in `test-llvm/errors/`, CLI rejections (`run`, `omni`),
+mixed-link fixtures in `test-llvm/interop/` (the `.ccap` side is compiled by
+`ccap-llvm`; the `.c` helper is compiled by `clang` and both objects are linked
+together), and `-g` debug checks (compile to `.ll`, require `!llvm.dbg.cu`/
+`!DICompileUnit`/`!DISubprogram`/`!DILocation`/`!dbg !`, validate with
+`llvm-as`, link, run, and compare against native).
 
 ### Adding a keyword
 
@@ -643,9 +699,11 @@ python scripts/run_omni_tests.py
 #            override_invalid (requires Node for model checks)
 
 python scripts/run_llvm_tests.py
-# 16 passed: aggregates, basic, calls, control, dialect, floating, globals,
-#            pointers, spill; errors/asm, errors/atomic, errors/tls,
-#            errors/variadic; cli/run, cli/omni, cli/debug-info
+# 23 passed on gcc/Ninja and MSVC: 13 positive fixtures (advanced, aggregates,
+#            atomics, basic, calls, control, dialect, floating, globals,
+#            pointers, spill, tls, variadic); errors/asm; cli/run, cli/omni;
+#            interop/{abi,atomics,globals,tls,variadic} with clang C helpers;
+#            debug/{basic,advanced} with -g
 ```
 
 | Tests | Area |

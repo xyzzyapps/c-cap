@@ -1,0 +1,14 @@
+import core.stdc.stdio;
+
+extern int shared_atomic;
+extern int c_atomic_add(int v);
+extern int c_atomic_load();
+
+int main() {
+    int a = __atomic_fetch_add(&shared_atomic, 5, 5);
+    int b = c_atomic_add(7);
+    int cur = 0;
+    __atomic_load(&shared_atomic, &cur, 5);
+    printf("%d %d %d %d %d\n", a, b, cur, c_atomic_load(), shared_atomic);
+    return 0;
+}

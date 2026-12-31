@@ -1,0 +1,76 @@
+module test.advanced;
+layer main;
+import core.stdc.stdio;
+
+struct Point {
+    int x;
+    int y;
+    int sum() {
+        return this->x + this->y;
+    }
+    void move_by(int dx, int dy) {
+        this->x += dx;
+        this->y += dy;
+    }
+};
+
+fn add(int a, int b) -> int => a + b;
+
+fn twice(int x) -> int {
+    return x * 2;
+}
+
+fn my_log(int v) {
+    printf("log %d\n", v);
+}
+
+fn compute[a: fn(int), b: fn(int) -> int](int x) -> int {
+    a(x);
+    return b(x);
+}
+
+int outer_add(int x) {
+    int nested(int y) {
+        return x + y;
+    }
+    return nested(10);
+}
+
+int sum_to(int n) {
+    int acc = 0;
+    void add_one(int k) {
+        if (k > 0) {
+            acc = acc + k;
+            add_one(k - 1);
+        }
+    }
+    add_one(n);
+    return acc;
+}
+
+int main() {
+    Point p;
+    int[5] arr;
+    int i;
+    let n: int = add(3, 4);
+    let pi: float = 3.9;
+    let k: int = cast<int>(pi);
+    fn(int) -> int f = twice;
+    int[] slice;
+
+    p.x = 1;
+    p.y = 2;
+    printf("method=%d\n", p.sum());
+    p.move_by(3, 4);
+    printf("point=%d,%d ptr=%d\n", p.x, p.y, (&p)->sum());
+
+    for (i = 0; i < 5; i++)
+        arr[i] = i * 10;
+    slice = arr[0..3];
+    printf("slice=%d %d,%d,%d\n", slice.length, slice[0], slice[1], slice[2]);
+
+    printf("capsule=%d let=%d,%d,%d,%d\n",
+           compute[my_log, twice](5), n, k, f(n), add(1, 2));
+    printf("nested=%d,%d\n", outer_add(5), sum_to(5));
+    return 0;
+}

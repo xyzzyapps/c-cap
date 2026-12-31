@@ -1,0 +1,51 @@
+import core.stdc.stdio;
+
+int main()
+{
+    int x = 10;
+    int v33 = 33;
+    int v = 0;
+    int v7 = 7;
+    int old = 0;
+    int des = 9;
+    int exp = 7;
+    int ok;
+    int f1, f2, f3, f4, f5;
+    int a1, a2, a3, a4, a5;
+    short s = 300;
+    short sold, snew = 0;
+    long long l = 10000000000ll;
+    long long lold, lnew = 0;
+    int n1, n2, n3;
+
+    __atomic_store(&x, &v33, 5);
+    __atomic_load(&x, &v, 5);
+    __atomic_exchange(&x, &v7, &old, 5);
+    ok = __atomic_compare_exchange(&x, &exp, &des, 0, 5, 5);
+    f1 = __atomic_fetch_add(&x, 3, 5);
+    f2 = __atomic_fetch_sub(&x, 2, 5);
+    f3 = __atomic_fetch_or(&x, 8, 5);
+    f4 = __atomic_fetch_xor(&x, 1, 5);
+    f5 = __atomic_fetch_and(&x, 15, 5);
+    a1 = __atomic_add_fetch(&x, 4, 5);
+    a2 = __atomic_sub_fetch(&x, 1, 5);
+    a3 = __atomic_or_fetch(&x, 16, 5);
+    a4 = __atomic_xor_fetch(&x, 2, 5);
+    a5 = __atomic_and_fetch(&x, 31, 5);
+    sold = __atomic_fetch_add(&s, cast(short) 5, 5);
+    __atomic_load(&s, &snew, 5);
+    lold = __atomic_fetch_add(&l, 5ll, 5);
+    __atomic_load(&l, &lnew, 5);
+
+    x = 0xF0;
+    n1 = __atomic_fetch_nand(&x, 0x3C, 5);
+    n2 = __atomic_nand_fetch(&x, 0x0F, 5);
+    n3 = x;
+
+    printf("%d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+           v, old, ok, exp, f1, f2, f3, f4, f5,
+           a1, a2, a3, a4, a5, x);
+    printf("%d %d %lld %lld\n", sold, snew, lold, lnew);
+    printf("%x %x %x\n", n1, n2, n3);
+    return 0;
+}

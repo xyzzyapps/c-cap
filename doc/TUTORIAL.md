@@ -813,18 +813,40 @@ writes `hello.ll`.
 
 The LLVM target keeps the `.ccap` dialect semantics: contracts, `defer`,
 `assert`, refined types, structs/unions/bitfields, slices, nested functions,
-methods/classes, and capsules lower through the same frontend into core
-operations, then `targets/llvm/llvm-gen.c` emits LLVM IR for functions, virtual
-registers, frame locals, globals/strings, control flow, calls, and struct
-copies.
+methods/classes, `let`, capsules, and decorators/sockets lower through the same
+frontend into core operations, then `targets/llvm/llvm-gen.c` emits LLVM IR for
+functions, virtual registers, frame locals, globals/strings, control flow,
+calls, and struct copies. The backend also supports:
 
-Current limitations are explicit compiler errors: `run`/`omni`, `-g` debug
-info, TLS, atomics, inline asm, variadic function definitions, and non-PE
-`long double`. VLAs remain rejected by the dialect parser. Tests:
+- Windows x64 C ABI interop with clang-compiled C: small structs (size 1/2/4/8)
+  passed/returned as integers, large structs by pointer / hidden sret pointer,
+  exported globals, static visibility, callbacks, and shared memory.
+- variadic function definitions (`__builtin_va_start` with TCC's Windows x64
+  `va_list` (`char *`) and `__builtin_va_arg`); non-PE variadic definitions
+  remain an explicit error.
+- `__atomic_*` builtins (`store`, `load`, `exchange`, `compare_exchange`,
+  `fetch_*`, `*_fetch` for sizes 1/2/4/8) lowered inline to LLVM atomic
+  instructions with `seq_cst` ordering.
+- `__thread` / `thread_local` globals using LLVM `thread_local` and
+  `llvm.threadlocal.address.p0`.
+- `-g` LLVM DI metadata: compile unit, file, per-function subprogram, and
+  source line locations on instructions (no variable/type DI yet).
+
+A ccap-llvm object can link directly with C compiled by clang. For example,
+compile `lib.c` with `clang -c lib.c -o lib.obj`, compile `app.ccap` with
+`ccap-llvm -o app.ll app.ccap` + `llc -filetype=obj app.ll -o app.obj`, then link
+`clang app.obj lib.obj -o app.exe -lmsvcrt-os`.
+
+Current limitations are explicit compiler errors: `run`/`omni`, inline asm,
+non-PE `long double`, and non-PE variadic definitions. VLAs remain rejected by
+the dialect parser. Native `ccap run` also does not support TLS, but compiled
+native executables and `ccap-llvm` do. Tests:
 
 ```powershell
 python scripts/run_llvm_tests.py
 ```
 
 The runner validates every fixture with `llvm-as`, builds an executable with
-`llc` + `clang`, and compares stdout/exit status with native `ccap run`.
+`llc` + `clang`, and compares stdout/exit status with native `ccap run` (or a
+fixture `.expect` file). It also builds C/ccap mixed-link interop fixtures in
+`test-llvm/interop/` with clang and verifies `-g` debug metadata.

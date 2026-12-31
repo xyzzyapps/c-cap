@@ -31,7 +31,9 @@ Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/c_cap_grammar.ebnf](d
   and opens a local browser viewer with forward and backward timeline stepping
 - LLVM IR target: separate `ccap-llvm` executable / `libccap-llvm` library emit
   textual LLVM IR (`.ll`) from `.ccap` sources using the same frontend and
-  dialect semantics (no LLVM library dependency in `ccap`)
+  dialect semantics, with Windows x64 C ABI interop for clang-compiled C,
+  variadic definitions, atomic builtins, TLS, and `-g` DI metadata (no LLVM
+  library dependency in `ccap`)
 
 ## Build and run
 
@@ -63,17 +65,29 @@ clang hello.obj -o hello.exe -lmsvcrt-os
 
 On Linux/macOS omit `-lmsvcrt-os`. With MSYS2 UCRT on Windows that flag resolves
 TCC helper stdio imports (`__iob_func`). Without `-o`, `ccap-llvm file.ccap`
-writes `file.ll`. Supported: functions, scalar/pointer params and locals,
-structs/unions/bitfields, arrays, strings and globals with relocations, control
-flow, recursion, calls and variadic calls, function pointers, plus the dialect
-lowering for defer/contracts/assert/refinement helpers. Unsupported constructs
-fail with explicit errors (native `run`/`omni`, `-g` debug info, TLS, atomics,
-inline asm, variadic function definitions, VLAs). See
+writes `file.ll`.
+
+Supported: functions, scalar/pointer params and locals, structs/unions/bitfields,
+arrays, strings and globals with relocations, control flow, recursion, calls
+and variadic calls, function pointers, variadic function definitions on Windows
+x64 (`__builtin_va_start` + TCC `va_list`), `__atomic_*` builtins lowered to
+LLVM atomic instructions, `__thread`/`thread_local` globals, and the dialect
+lowering for defer/contracts/assert/refinement helpers, nested
+functions/captures, slices, methods/classes, `let`, and capsules. Windows x64
+C ABI interop supports small structs (size 1/2/4/8) passed/returned as
+integers, large structs passed by pointer / returned via hidden sret pointer,
+exported globals and static visibility, and callbacks, so `ccap-llvm` objects
+link directly with clang-compiled C. `-g` emits LLVM DI metadata (compile unit,
+file, function, and source line/column-0 locations; no variable/type DI yet).
+
+Unsupported constructs fail with explicit errors: native `run`/`omni`, inline
+asm, non-PE long double, non-PE variadic definitions, and VLAs. See
 [doc/SPEC.md](doc/SPEC.md) for the architecture and limitations.
 
 Tests: `python scripts/run_llvm_tests.py` (validates with `llvm-as`, links with
-`llc` + `clang`, and compares stdout/exit with native `ccap run`; also checks
-the explicit error diagnostics).
+`llc` + `clang`, compares stdout/exit with native `ccap run` or `.expect`
+files, builds C/ccap mixed-link interop tests with clang, and checks `-g` debug
+metadata and explicit error diagnostics).
 
 ## Omniscient debugger
 

@@ -1,0 +1,56 @@
+import core.stdc.stdio;
+
+struct S1 { char a; };
+struct S2 { char a; char b; };
+struct S4 { char a; short b; };
+struct S8 { int a; int b; };
+struct S12 { int a; int b; int c; };
+struct S16 { long long a; long long b; };
+struct V2 { float x; float y; };
+struct V16d { double x; double y; };
+
+extern struct S1 c_mk1(char a);
+extern int c_use1(struct S1 s);
+extern struct S2 c_mk2(char a, char b);
+extern int c_use2(struct S2 s);
+extern struct S4 c_mk4(char a, short b);
+extern int c_use4(struct S4 s);
+extern struct S8 c_mk8(int a, int b);
+extern int c_use8(struct S8 s);
+extern struct S12 c_mk12(int a);
+extern int c_use12(struct S12 s);
+extern struct S16 c_mk16(long long a, long long b);
+extern long long c_use16(struct S16 s);
+extern struct V2 c_addv(struct V2 a, struct V2 b);
+extern struct V16d c_add16d(struct V16d a, struct V16d b);
+extern int c_apply(int (*f)(int), int x);
+extern int c_check_ccap();
+
+struct S8 ccap_mk8(int a, int b) { struct S8 s; s.a = a; s.b = b; return s; }
+int ccap_use8(struct S8 s) { return s.a * 10 + s.b; }
+struct S4 ccap_mk4(char a, short b) { struct S4 s; s.a = a; s.b = b; return s; }
+int ccap_use4(struct S4 s) { return s.a + s.b; }
+struct S12 ccap_mk12(int a) { struct S12 s; s.a = a; s.b = a + 1; s.c = a + 2; return s; }
+int ccap_use12(struct S12 s) { return s.a + s.b + s.c; }
+int ccap_dbl(int x) { return x * 2; }
+
+int main() {
+    struct S1 s1 = c_mk1(-3);
+    struct S2 s2 = c_mk2(4, 5);
+    struct S4 s4 = c_mk4(-2, 300);
+    struct S8 s8 = c_mk8(3, 4);
+    struct S12 s12 = c_mk12(10);
+    struct S16 s16 = c_mk16(10000000000ll, 5ll);
+    struct V2 v2;
+    struct V16d v16;
+    v2.x = 1.5f; v2.y = 2.5f;
+    v16.x = 1.5; v16.y = 2.5;
+    v2 = c_addv(v2, v2);
+    v16 = c_add16d(v16, v16);
+    printf("small=%d %d %d %d\n", c_use1(s1), c_use2(s2), c_use4(s4), c_use8(s8));
+    printf("large=%d %lld %.1f %.1f\n", c_use12(s12), c_use16(s16),
+           cast(double)v2.x, v16.y);
+    printf("ccap=%d %d %d\n", c_apply(ccap_dbl, 9), ccap_use8(s8),
+           c_check_ccap());
+    return 0;
+}

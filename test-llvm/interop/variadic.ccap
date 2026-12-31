@@ -1,0 +1,38 @@
+import core.stdc.stdio;
+import core.stdc.stdarg;
+
+extern int c_sum(int n, ...);
+extern double c_dsum(int n, ...);
+extern int c_call_ccap_va();
+
+int ccap_sum(int count, ...) {
+    va_list ap;
+    __builtin_va_start(ap, count);
+    int s = 0;
+    int i;
+    for (i = 0; i < count; i++) {
+        s += *cast(int*)ap;
+        ap += 8;
+    }
+    return s;
+}
+
+double ccap_dsum(int count, ...) {
+    va_list ap;
+    double s = 0;
+    int i;
+    __builtin_va_start(ap, count);
+    for (i = 0; i < count; i++) {
+        s += *cast(double*)ap;
+        ap += 8;
+    }
+    return s;
+}
+
+int main() {
+    printf("c=%d %.1f ccap=%d %.1f both=%d\n",
+           c_sum(3, 4, 5, 6), c_dsum(2, 1.5, 2.5),
+           ccap_sum(4, 10, 20, 30, 40), ccap_dsum(2, 1.25, 2.75),
+           c_call_ccap_va());
+    return 0;
+}

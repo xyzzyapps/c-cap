@@ -10301,6 +10301,15 @@ case TOK_SOTYPE:
 #endif
 #endif
 
+#ifdef TCC_TARGET_LLVM
+    case TOK_builtin_va_start: {
+        parse_builtin_params(0, "ee");
+        gen_va_start();
+        vpushi(0);
+        vtop->type.t = VT_VOID;
+        break;
+    }
+#endif
 #ifdef TCC_TARGET_ARM64
     case TOK_builtin_va_start: {
 	parse_builtin_params(0, "ee");

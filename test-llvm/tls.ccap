@@ -1,0 +1,26 @@
+import core.stdc.stdio;
+
+__thread int tls_g = 7;
+thread_local int tls_kw = 4;
+__thread char* tls_p = "hi";
+
+int tls_get()
+{
+    return tls_g;
+}
+
+void tls_set(int v)
+{
+    tls_g = v;
+}
+
+int main()
+{
+    tls_g += 5;
+    tls_kw += 3;
+    tls_p = "bye";
+    printf("%d %s %d %d\n", tls_g, tls_p, tls_get(), tls_kw);
+    tls_set(42);
+    printf("%d %d\n", tls_get(), tls_g);
+    return 0;
+}

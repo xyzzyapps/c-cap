@@ -348,11 +348,12 @@ $ ccap test</code></pre>
         <article class="feature-card reveal" data-cat="tooling">
           <div class="card-top"><span class="card-tag">Tooling</span></div>
           <h3>LLVM IR target</h3>
-          <p><code>ccap-llvm</code> (and <code>libccap-llvm</code>) emits textual <code>.ll</code> from the same frontend and dialect lowering. Validate with <code>llvm-as</code>, build with <code>llc</code> + <code>clang</code>; native <code>ccap</code> stays free of LLVM dependencies.</p>
-          <pre><code class="js-code">$ ccap-llvm -o hello.ll hello.ccap
-$ llvm-as hello.ll -o hello.bc
-$ llc -filetype=obj hello.ll -o hello.obj
-$ clang hello.obj -o hello.exe -lmsvcrt-os</code></pre>
+          <p><code>ccap-llvm</code> (and <code>libccap-llvm</code>) emits textual <code>.ll</code> from the same frontend and dialect lowering. Link directly with clang-compiled C (Windows x64 struct/global ABI, callbacks), with variadic definitions, <code>__atomic_*</code> builtins, TLS, and <code>-g</code> DI metadata. Validate with <code>llvm-as</code>, build with <code>llc</code> + <code>clang</code>; native <code>ccap</code> stays free of LLVM dependencies.</p>
+          <pre><code class="js-code">$ ccap-llvm -o app.ll app.ccap
+$ llvm-as app.ll -o app.bc
+$ llc -filetype=obj app.ll -o app.obj
+$ clang -c lib.c -o lib.obj
+$ clang app.obj lib.obj -o app.exe -lmsvcrt-os</code></pre>
         </article>
 
         <article class="feature-card reveal" data-cat="tooling">
@@ -368,7 +369,7 @@ build/Release/ccap.exe run examples/064_ex1.ccap</code></pre>
       <aside class="limits reveal" aria-label="Current limits">
         <div>
           <h3>Partial &amp; recognized</h3>
-          <p><code>shared T*</code> emits borrow-conflict warnings; <code>atomic</code>, <code>thread_local</code>, <code>alignas</code>, and <code>alignof</code> are C11 keyword aliases (<code>thread_local</code> requires a native build, not <code>run</code>); <code>-no-refine-check</code> disables runtime refinement and struct-invariant checks.</p>
+          <p><code>shared T*</code> emits borrow-conflict warnings; <code>atomic</code>, <code>thread_local</code>, <code>alignas</code>, and <code>alignof</code> are C11 keyword aliases (<code>thread_local</code> requires a compiled build or <code>ccap-llvm</code>; native <code>run</code> does not support TLS); <code>-no-refine-check</code> disables runtime refinement and struct-invariant checks.</p>
         </div>
         <div>
           <h3>Not implemented yet</h3>

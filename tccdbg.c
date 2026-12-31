@@ -1504,6 +1504,9 @@ ST_FUNC void tcc_debug_line(TCCState *s1)
         return;
     last_line_num = f->line_num;
 
+#ifdef TCC_TARGET_LLVM
+    llvm_debug_line(s1, f->filename, f->line_num);
+#endif
     if (s1->dwarf) {
 	int len_pc = (ind - dwarf_line.last_pc) / DWARF_MIN_INSTR_LEN;
 	int len_line = f->line_num - dwarf_line.last_line;

@@ -1,0 +1,41 @@
+import core.stdc.stdio;
+import core.stdc.stdarg;
+
+int get_next_int(va_list* ap)
+{
+    int val = *cast(int*)*ap;
+    *ap += 8;
+    return val;
+}
+
+int variadic_sum(int count, ...)
+{
+    va_list args;
+    __builtin_va_start(args, count);
+    int sum = 0;
+    int i;
+    for (i = 0; i < count; i++)
+        sum += get_next_int(&args);
+    return sum;
+}
+
+long long variadic_sum_ll(int count, ...)
+{
+    va_list args;
+    __builtin_va_start(args, count);
+    long long sum = 0;
+    int i;
+    for (i = 0; i < count; i++)
+        sum += get_next_int(&args);
+    return sum;
+}
+
+int main()
+{
+    printf("sum=%d %d %d\n",
+           variadic_sum(3, 1, 2, 3),
+           variadic_sum(4, 10, 20, 30, 40),
+           variadic_sum(0));
+    printf("ll=%lld\n", variadic_sum_ll(2, 5, 7));
+    return 0;
+}

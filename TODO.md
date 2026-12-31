@@ -16,9 +16,24 @@
   structs/unions/bitfields, fn pointers, nested functions/captures, slices,
   defer/contracts/assert/refinement helpers, methods/classes, let/capsules
   (existing `test-d` suite passes through `ccap-llvm` except tests requiring
-  native `-trace`/`-check-leaks` options, atomics, variadic definitions, inline
-  asm, and Windows UCRT `realloc` in-place assumptions in 071)
+  native `-trace`/`-check-leaks` options, inline asm, and Windows UCRT
+  `realloc` in-place assumptions in 071; `052`, `070`, and `125` verified
+  through `ccap-llvm`)
 - [x] Docs: README, doc/SPEC.md, doc/TUTORIAL.md, site updates for LLVM IR target
+
+## LLVM IR target next phase (approved)
+
+- [x] C ABI interop with clang-compiled C libraries: exact Windows x64 ABI for
+  small struct params/returns, exported global aliases and static visibility,
+  shared extern globals/functions/callbacks
+- [x] Variadic function definitions in `ccap-llvm`: Windows x64 `__builtin_va_start`/`va_list` lowering to `llvm.va_start.p0`
+- [x] Atomic builtins (`__atomic_*`) in `ccap-llvm`: lowered inline to LLVM atomic load/store/atomicrmw/cmpxchg with `seq_cst`
+- [x] TLS (`__thread`/`thread_local`) in `ccap-llvm`: `thread_local` globals plus `llvm.threadlocal.address.p0`
+- [x] LLVM debug info (`-g`): LLVM DI metadata (compile unit, file, subprogram, line locations)
+- [x] Expand `test-llvm` fixtures for nested functions/captures, slices, methods/classes, let/capsules (`advanced.ccap`)
+- [x] Add C/ccap mixed-link interop tests to `test-llvm` (`interop/{abi,atomics,globals,tls,variadic}`)
+- [x] Refresh `gh-pages` site branch after LLVM docs/site updates
+- [x] LLVM test runner extended for `.expect` output, clang C mixed-link, and `-g` metadata; 23 tests pass on gcc/Ninja and MSVC
 
 ## Omniscient debugger (completed)
 

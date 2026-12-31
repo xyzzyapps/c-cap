@@ -1,0 +1,25 @@
+import core.stdc.stdio;
+
+extern __thread int c_tls;
+extern int c_tls_bump(int x);
+extern int c_tls_check_ccap();
+
+__thread int ccap_tls = 7;
+
+int ccap_tls_add(int x) {
+    ccap_tls += x;
+    return ccap_tls;
+}
+
+int main() {
+    int start_c = c_tls;
+    int start_bump = c_tls_bump(3);
+    int check;
+    printf("start=%d %d %d\n", start_c, start_bump, ccap_tls);
+    c_tls = 11;
+    ccap_tls = 20;
+    printf("mid=%d %d %d\n", c_tls, ccap_tls, ccap_tls_add(5));
+    check = c_tls_check_ccap();
+    printf("end=%d %d\n", check, ccap_tls);
+    return 0;
+}

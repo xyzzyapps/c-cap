@@ -270,6 +270,9 @@ static int ll_mod_nfuncs, ll_mod_capfuncs;
 static char **ll_mod_extern_globals;
 static int ll_mod_nextern_globals, ll_mod_capextern_globals;
 
+static char **ll_mod_extern_tls;
+static int ll_mod_nextern_tls, ll_mod_capextern_tls;
+
 static char **ll_mod_extern_funcnames; /* address-taken functions without decl */
 static int ll_mod_nextern_funcnames, ll_mod_capextern_funcnames;
 
@@ -277,6 +280,23 @@ static LLExternDecl *ll_mod_decls;
 static int ll_mod_ndecls, ll_mod_capdecls;
 
 static int ll_mod_used_memcpy;
+static int ll_mod_used_va_start;
+static int ll_mod_used_tls;
+
+static LLStr ll_dbg_nodes;
+static int ll_dbg_next_id;
+static int ll_dbg_enabled;
+static int ll_dbg_cu_id;
+static int ll_dbg_types_id;
+static int ll_dbg_srctype_id;
+static int ll_dbg_flag_ver_id;
+static int ll_dbg_flag_wchar_id;
+static int ll_dbg_cur_file_id;
+static int ll_dbg_cur_line;
+static char **ll_dbg_files;
+static int *ll_dbg_file_ids;
+static int ll_dbg_nfiles;
+static int ll_dbg_capfiles;
 
 static void ll_module_reset(TCCState *s1)
 {
@@ -289,6 +309,9 @@ static void ll_module_reset(TCCState *s1)
     for (i = 0; i < ll_mod_nextern_globals; i++)
         tcc_free(ll_mod_extern_globals[i]);
     ll_mod_nextern_globals = 0;
+    for (i = 0; i < ll_mod_nextern_tls; i++)
+        tcc_free(ll_mod_extern_tls[i]);
+    ll_mod_nextern_tls = 0;
     for (i = 0; i < ll_mod_nextern_funcnames; i++)
         tcc_free(ll_mod_extern_funcnames[i]);
     ll_mod_nextern_funcnames = 0;
@@ -299,6 +322,22 @@ static void ll_module_reset(TCCState *s1)
     }
     ll_mod_ndecls = 0;
     ll_mod_used_memcpy = 0;
+    ll_mod_used_va_start = 0;
+    ll_mod_used_tls = 0;
+    ll_str_free(&ll_dbg_nodes);
+    ll_str_init(&ll_dbg_nodes);
+    ll_dbg_next_id = 1;
+    ll_dbg_enabled = 0;
+    ll_dbg_cu_id = 0;
+    ll_dbg_types_id = 0;
+    ll_dbg_srctype_id = 0;
+    ll_dbg_flag_ver_id = 0;
+    ll_dbg_flag_wchar_id = 0;
+    ll_dbg_cur_file_id = 0;
+    ll_dbg_cur_line = 0;
+    for (i = 0; i < ll_dbg_nfiles; i++)
+        tcc_free(ll_dbg_files[i]);
+    ll_dbg_nfiles = 0;
     ll_mod_state = s1;
 }
 
@@ -332,6 +371,20 @@ static void ll_note_extern_global(const char *name)
                                    ll_mod_capextern_globals * sizeof(char *));
     }
     ll_mod_extern_globals[ll_mod_nextern_globals++] = ll_xstrdup(name);
+}
+
+static void ll_note_extern_tls(const char *name)
+{
+    int i;
+    for (i = 0; i < ll_mod_nextern_tls; i++)
+        if (!strcmp(ll_mod_extern_tls[i], name))
+            return;
+    if (ll_mod_nextern_tls >= ll_mod_capextern_tls) {
+        ll_mod_capextern_tls = ll_mod_capextern_tls * 2 + 16;
+        ll_mod_extern_tls = tcc_realloc(ll_mod_extern_tls,
+                                   ll_mod_capextern_tls * sizeof(char *));
+    }
+    ll_mod_extern_tls[ll_mod_nextern_tls++] = ll_xstrdup(name);
 }
 
 static void ll_note_extern_funcname(const char *name)
@@ -409,9 +462,14 @@ static TCCState *ll_s1;
 static Sym *ll_fn_sym;
 static CType ll_fn_ret;
 static int ll_fn_struct_ret;
+static int ll_fn_small_ret_size;
+static int ll_fn_internal;
 static int ll_fn_variadic;
 static int ll_fn_old;
 static char *ll_fn_name;
+static int ll_fn_dbg_id;
+static int ll_fn_dbg_loc_line;
+static int ll_fn_dbg_loc_id;
 
 static int ll_base_ind;
 static int ll_cur_block;
@@ -477,17 +535,154 @@ static void ll_append_inst_raw(LLBlock *blk, char *text, int is_term, int br_id)
     blk->n++;
 }
 
+/* allocate the next metadata node id */
+static int ll_dbg_new_id(void)
+{
+    return ll_dbg_next_id++;
+}
+
+/* append a metadata string with LLVM IR escaping */
+static void ll_dbg_escape_str(LLStr *s, const char *str)
+{
+    int i;
+    for (i = 0; str && str[i]; i++) {
+        unsigned char c = (unsigned char)str[i];
+        if (c == '"' || c == '\\' || c < 32 || c > 126)
+            ll_str_addf(s, "\\%02X", c);
+        else
+            ll_str_addn(s, (const char *)&c, 1);
+    }
+}
+
+/* return (or create) the DIFile node id for a source filename */
+static int ll_dbg_get_file(const char *filename)
+{
+    int i, id;
+    LLStr esc;
+    if (!filename || !filename[0])
+        filename = "<unknown>";
+    for (i = 0; i < ll_dbg_nfiles; i++)
+        if (!strcmp(ll_dbg_files[i], filename))
+            return ll_dbg_file_ids[i];
+    if (ll_dbg_nfiles >= ll_dbg_capfiles) {
+        ll_dbg_capfiles = ll_dbg_capfiles * 2 + 8;
+        ll_dbg_files = tcc_realloc(ll_dbg_files,
+                                   ll_dbg_capfiles * sizeof(char *));
+        ll_dbg_file_ids = tcc_realloc(ll_dbg_file_ids,
+                                      ll_dbg_capfiles * sizeof(int));
+    }
+    id = ll_dbg_new_id();
+    ll_dbg_files[ll_dbg_nfiles] = ll_xstrdup(filename);
+    ll_dbg_file_ids[ll_dbg_nfiles] = id;
+    ll_dbg_nfiles++;
+    ll_str_init(&esc);
+    ll_dbg_escape_str(&esc, filename);
+    ll_str_addf(&ll_dbg_nodes,
+                "!%d = !DIFile(filename: \"%s\", directory: \".\")\n",
+                id, esc.p ? esc.p : "");
+    ll_str_free(&esc);
+    return id;
+}
+
+/* create the compile unit, module flags, and minimal subroutine type */
+static void ll_dbg_ensure_cu(int file_id)
+{
+    if (ll_dbg_cu_id)
+        return;
+    if (!file_id)
+        file_id = ll_dbg_get_file("<unknown>");
+    ll_dbg_cu_id = ll_dbg_new_id();
+    ll_str_addf(&ll_dbg_nodes,
+                "!%d = distinct !DICompileUnit(language: DW_LANG_C99, file: !%d, producer: \"ccap LLVM IR target\", isOptimized: false, runtimeVersion: 0, emissionKind: FullDebug)\n",
+                ll_dbg_cu_id, file_id);
+    ll_dbg_flag_ver_id = ll_dbg_new_id();
+    ll_str_addf(&ll_dbg_nodes,
+                "!%d = !{i32 2, !\"Debug Info Version\", i32 3}\n",
+                ll_dbg_flag_ver_id);
+    ll_dbg_flag_wchar_id = ll_dbg_new_id();
+    ll_str_addf(&ll_dbg_nodes,
+                "!%d = !{i32 1, !\"wchar_size\", i32 2}\n",
+                ll_dbg_flag_wchar_id);
+    ll_dbg_types_id = ll_dbg_new_id();
+    ll_str_addf(&ll_dbg_nodes, "!%d = !{null}\n", ll_dbg_types_id);
+    ll_dbg_srctype_id = ll_dbg_new_id();
+    ll_str_addf(&ll_dbg_nodes,
+                "!%d = !DISubroutineType(types: !%d)\n",
+                ll_dbg_srctype_id, ll_dbg_types_id);
+}
+
+/* create a DISubprogram node for the function currently being emitted */
+static void ll_dbg_ensure_fn(void)
+{
+    int file_id, line;
+    LLStr esc;
+    if (!ll_dbg_cur_file_id)
+        ll_dbg_cur_file_id = ll_dbg_get_file("<unknown>");
+    file_id = ll_dbg_cur_file_id;
+    ll_dbg_ensure_cu(file_id);
+    line = ll_dbg_cur_line > 0 ? ll_dbg_cur_line : 1;
+    ll_fn_dbg_id = ll_dbg_new_id();
+    ll_str_init(&esc);
+    ll_dbg_escape_str(&esc, ll_fn_name ? ll_fn_name : "?");
+    ll_str_addf(&ll_dbg_nodes,
+                "!%d = distinct !DISubprogram(name: \"%s\", scope: !%d, file: !%d, line: %d, type: !%d, scopeLine: %d, spFlags: DISPFlagDefinition, unit: !%d)\n",
+                ll_fn_dbg_id, esc.p ? esc.p : "", file_id, file_id,
+                line, ll_dbg_srctype_id, line, ll_dbg_cu_id);
+    ll_str_free(&esc);
+    ll_fn_dbg_loc_line = -1;
+    ll_fn_dbg_loc_id = 0;
+}
+
+/* return (or create) a DILocation node for the current source line */
+static int ll_dbg_get_loc(void)
+{
+    int id;
+    if (!ll_dbg_enabled || !ll_fn_dbg_id || ll_dbg_cur_line <= 0)
+        return 0;
+    if (ll_fn_dbg_loc_line == ll_dbg_cur_line && ll_fn_dbg_loc_id)
+        return ll_fn_dbg_loc_id;
+    id = ll_dbg_new_id();
+    ll_str_addf(&ll_dbg_nodes,
+                "!%d = !DILocation(line: %d, column: 0, scope: !%d)\n",
+                id, ll_dbg_cur_line, ll_fn_dbg_id);
+    ll_fn_dbg_loc_line = ll_dbg_cur_line;
+    ll_fn_dbg_loc_id = id;
+    return id;
+}
+
+/* frontend hook: record the current source file and line for DI metadata */
+ST_FUNC void llvm_debug_line(TCCState *s1, const char *filename, int line)
+{
+    ll_module_ensure(s1);
+    ll_dbg_enabled = 1;
+    ll_dbg_cur_file_id = ll_dbg_get_file(filename);
+    ll_dbg_cur_line = line;
+    if (ll_active)
+        ll_fn_dbg_loc_line = -1;
+}
+
 /* append an instruction, advancing ind and recording positions */
 static void ll_emit_str(const char *text, int is_term)
 {
     LLBlock *blk;
+    char *saved = NULL;
 
     if (nocode_wanted)
         return;
+    if (ll_dbg_enabled && ll_active && ll_fn_dbg_id) {
+        int loc = ll_dbg_get_loc();
+        if (loc) {
+            LLStr d;
+            ll_str_init(&d);
+            ll_str_add(&d, text);
+            ll_str_addf(&d, ", !dbg !%d", loc);
+            saved = d.p;
+        }
+    }
     if (ll_cur_block < 0)
         ll_cur_block = ll_add_block();
     blk = &ll_blocks[ll_cur_block];
-    ll_append_inst_raw(blk, ll_xstrdup(text), is_term, -1);
+    ll_append_inst_raw(blk, saved ? saved : ll_xstrdup(text), is_term, -1);
     ind++;
     if (is_term) {
         int nb = ll_add_block();
@@ -648,6 +843,9 @@ static void ll_reset_function(void)
     ll_nlabels = ll_caplabels = 0;
     tcc_free(ll_fn_name);
     ll_fn_name = NULL;
+    ll_fn_dbg_id = 0;
+    ll_fn_dbg_loc_line = -1;
+    ll_fn_dbg_loc_id = 0;
     ll_active = 0;
     ll_cur_block = -1;
 }
@@ -773,6 +971,27 @@ static char *ll_ptrtoint(char *val)
     return t;
 }
 
+static int ll_exportable_sym_name(const char *name);
+
+/* LLVM global name for a TLS symbol; exportable names keep the C name */
+static char *ll_tls_sym_name(TCCState *s1, int symidx)
+{
+    const char *name = ll_elf_sym_name_idx(s1, symidx);
+    if (ll_exportable_sym_name(name))
+        return ll_xstrdup(name);
+    return ll_xfmt("__ccap_tls_%d", symidx);
+}
+
+/* get the runtime thread-local address of a thread_local LLVM global */
+static char *ll_tls_addr(char *global_expr)
+{
+    char *t = ll_newtmp();
+    ll_emitf("%s = call ptr @llvm.threadlocal.address.p0(ptr %s)",
+             t, global_expr);
+    ll_mod_used_tls = 1;
+    return t;
+}
+
 /* returns a pointer value (operand string: @name or %tN or constant expr) */
 static char *ll_sym_ptr(Sym *sym, long long addend)
 {
@@ -784,8 +1003,6 @@ static char *ll_sym_ptr(Sym *sym, long long addend)
 
     if (!sym)
         tcc_error("LLVM IR target: null symbol reference");
-    if (sym->type.t & VT_TLS)
-        tcc_error("LLVM IR target: thread-local storage is not supported yet");
     if (!sym->c)
         put_extern_sym(sym, NULL, 0, 0);
     es = elfsym(sym);
@@ -793,6 +1010,12 @@ static char *ll_sym_ptr(Sym *sym, long long addend)
     shndx = es->st_shndx;
 
     if (shndx == SHN_UNDEF) {
+        if (sym->type.t & VT_TLS) {
+            ll_note_extern_tls(name);
+            base = ll_global_ref(name);
+            base = ll_tls_addr(base);
+            return ll_gep_i8(base, addend);
+        }
         if ((sym->type.t & VT_BTYPE) == VT_FUNC || ll_elf_is_func(es))
             ll_note_extern_funcname(name);
         else
@@ -812,6 +1035,13 @@ static char *ll_sym_ptr(Sym *sym, long long addend)
     }
     if (shndx > 0 && shndx < ll_s1->nb_sections) {
         Section *sec = ll_s1->sections[shndx];
+        if (sec && (sec->sh_flags & SHF_TLS)) {
+            char *tname = ll_tls_sym_name(ll_s1, sym->c);
+            base = ll_global_ref(tname);
+            tcc_free(tname);
+            base = ll_tls_addr(base);
+            return ll_gep_i8(base, addend);
+        }
         if (sec && (sec == ll_text_section(ll_s1)
                     || (sec->sh_flags & SHF_EXECINSTR))) {
             base = ll_global_ref(name);
@@ -1352,21 +1582,74 @@ ST_FUNC void gen_struct_copy(int size)
 /* ------------------------------------------------------------------------- */
 /* function prolog / epilog / calls                                          */
 
+static const char *ll_int_llvm_type(int bytes)
+{
+    switch (bytes) {
+    case 1: return "i8";
+    case 2: return "i16";
+    case 4: return "i32";
+    default: return "i64";
+    }
+}
+
+/* Windows x64 passes/returns structs of size 1,2,4,8 as integers. */
+static int ll_small_struct_abi_size(CType *t)
+{
+#ifdef TCC_TARGET_PE
+    int align, size;
+    if ((t->t & VT_BTYPE) != VT_STRUCT)
+        return 0;
+    size = type_size(t, &align);
+    if (size == 1 || size == 2 || size == 4 || size == 8)
+        return size;
+    return 0;
+#else
+    (void)t;
+    return 0;
+#endif
+}
+
 ST_FUNC int gfunc_sret(CType *vt, int variadic, CType *ret,
                        int *ret_align, int *regsize)
 {
-    (void)vt;
+    int size;
     (void)variadic;
-    (void)ret;
-    *ret_align = 1;
-    *regsize = 8;
+    if (ret_align)
+        *ret_align = 1;
+    if (regsize)
+        *regsize = 8;
+    if (ret) {
+        ret->ref = NULL;
+        ret->t = VT_VOID;
+    }
+    if ((vt->t & VT_BTYPE) != VT_STRUCT)
+        return 0;
+    size = ll_small_struct_abi_size(vt);
+    if (size) {
+        int rt;
+        if (size == 1)
+            rt = VT_BYTE | VT_UNSIGNED;
+        else if (size == 2)
+            rt = VT_SHORT | VT_UNSIGNED;
+        else if (size == 4)
+            rt = VT_INT | VT_UNSIGNED;
+        else
+            rt = VT_LLONG | VT_UNSIGNED;
+        if (ret)
+            ret->t = rt;
+        return 1;
+    }
     return 0;
 }
 
 static char *ll_param_llvm_type(CType *t)
 {
-    if ((t->t & VT_BTYPE) == VT_STRUCT)
+    if ((t->t & VT_BTYPE) == VT_STRUCT) {
+        int size = ll_small_struct_abi_size(t);
+        if (size)
+            return ll_xstrdup(ll_int_llvm_type(size));
         return ll_xstrdup("ptr");
+    }
     return ll_xstrdup(ll_llvm_type(t));
 }
 
@@ -1387,15 +1670,29 @@ ST_FUNC void gfunc_prolog(Sym *func_sym)
     ll_s1 = tcc_state;
     ll_fn_sym = func_sym;
     ll_fn_ret = fsym ? fsym->type : ft->ref->type;
-    ll_fn_struct_ret = (ret_bt == VT_STRUCT);
+    ll_fn_struct_ret = 0;
+    ll_fn_small_ret_size = 0;
+    if (ret_bt == VT_STRUCT) {
+        CType sret_type;
+        int ret_nregs = gfunc_sret(&ll_fn_ret, 0, &sret_type, NULL, NULL);
+        if (ret_nregs > 0) {
+            int align;
+            ll_fn_small_ret_size = type_size(&ll_fn_ret, &align);
+        } else {
+            ll_fn_struct_ret = 1;
+        }
+    }
     ll_fn_variadic = fsym && fsym->f.func_type == FUNC_ELLIPSIS;
     ll_fn_old = fsym && fsym->f.func_type == FUNC_OLD;
+#ifndef TCC_TARGET_PE
     if (ll_fn_variadic)
-        tcc_error("LLVM IR target: defining variadic functions is not supported yet");
+        tcc_error("LLVM IR target: defining variadic functions is only supported on Windows x64");
+#endif
 
     if (!func_sym->c)
         put_extern_sym(func_sym, cur_text_section, ind, 0);
     fes = elfsym(func_sym);
+    ll_fn_internal = fes && ((fes->st_info >> 4) == STB_LOCAL);
     ll_fn_name = ll_xstrdup(fes ? ll_elf_sym_name_idx(tcc_state, func_sym->c)
                                 : get_tok_str(func_sym->v, NULL));
 
@@ -1410,10 +1707,17 @@ ST_FUNC void gfunc_prolog(Sym *func_sym)
     ll_tmp_id = 0;
     ll_lbl_id = 0;
     ll_last_cmp_op = 0;
+    ll_fn_dbg_id = 0;
+    ll_fn_dbg_loc_line = -1;
+    ll_fn_dbg_loc_id = 0;
     ll_base_ind = ind;
     ll_active = 1;
     ll_cur_block = ll_add_block();
     ll_pos_push(ll_cur_block, 0);
+    if (ll_dbg_enabled || (ll_s1 && ll_s1->do_debug)) {
+        ll_dbg_enabled = 1;
+        ll_dbg_ensure_fn();
+    }
 
     loc = 0;
     func_vc = 0;
@@ -1439,16 +1743,34 @@ ST_FUNC void gfunc_prolog(Sym *func_sym)
         int size, align, slot;
         size = type_size(&p->type, &align);
         if (bt == VT_STRUCT) {
-            char *pv, *slotp;
-            loc = (loc - PTR_SIZE) & -PTR_SIZE;
-            slot = loc;
-            gfunc_set_param(p, slot, 1);
-            slotp = ll_frame_addr(slot);
-            pv = ll_newtmp();
-            ll_emitf("%s = ptrtoint ptr %%p%d to i64", pv, param_idx);
-            ll_emitf("store i64 %s, ptr %s, align 1", pv, slotp);
-            param_idx++;
-            continue;
+            int small = ll_small_struct_abi_size(&p->type);
+            if (small) {
+                char *slotp;
+                if (size < 1)
+                    size = 1;
+                if (align < 1)
+                    align = 1;
+                loc = (loc - size) & -align;
+                slot = loc;
+                gfunc_set_param(p, slot, 0);
+                slotp = ll_frame_addr(slot);
+                ll_emitf("store %s %%p%d, ptr %s, align 1",
+                         ll_int_llvm_type(small), param_idx, slotp);
+                param_idx++;
+                continue;
+            }
+            {
+                char *pv, *slotp;
+                loc = (loc - PTR_SIZE) & -PTR_SIZE;
+                slot = loc;
+                gfunc_set_param(p, slot, 1);
+                slotp = ll_frame_addr(slot);
+                pv = ll_newtmp();
+                ll_emitf("%s = ptrtoint ptr %%p%d to i64", pv, param_idx);
+                ll_emitf("store i64 %s, ptr %s, align 1", pv, slotp);
+                param_idx++;
+                continue;
+            }
         }
         if (bt == VT_LDOUBLE)
             tcc_error("LLVM IR target: long double is not supported yet");
@@ -1607,6 +1929,179 @@ static char *ll_build_param_defs(CType *ft, Sym *fsym, int has_sret)
     return s.p ? s.p : ll_xstrdup("");
 }
 
+/* compare an atomic helper op substring with a literal operation name */
+static int ll_atomic_op_eq(const char *op, int len, const char *lit)
+{
+    return (int)strlen(lit) == len && !strncmp(op, lit, len);
+}
+
+/* extend an atomic result of byte size to the i64 virtual-register width */
+static char *ll_atomic_result_i64(char *val, int size)
+{
+    char *z;
+    if (size == 8)
+        return val;
+    z = ll_newtmp();
+    ll_emitf("%s = zext %s %s to i64", z, ll_int_llvm_type(size), val);
+    return z;
+}
+
+/* convert an atomic call operand to the integer type for its byte size */
+static char *ll_atomic_operand(const char *val, const char *ty, int size)
+{
+    const char *dst = ll_int_llvm_type(size);
+    char *iv, *cv;
+    if (ty && !strcmp(ty, "ptr")) {
+        iv = ll_newtmp();
+        ll_emitf("%s = ptrtoint ptr %s to i64", iv, val);
+        if (size == 8)
+            return iv;
+        cv = ll_newtmp();
+        ll_emitf("%s = trunc i64 %s to %s", cv, iv, dst);
+        return cv;
+    }
+    if (ty && !strcmp(ty, dst))
+        return (char *)val;
+    if (size == 8) {
+        iv = ll_newtmp();
+        if (ty && ty[0] == 'i' && atoi(ty + 1) < 64)
+            ll_emitf("%s = zext %s %s to i64", iv, ty, val);
+        else
+            ll_emitf("%s = add i64 %s, 0", iv, val);
+        return iv;
+    }
+    iv = ll_newtmp();
+    if (ty && ty[0] == 'i' && atoi(ty + 1) > size * 8)
+        ll_emitf("%s = trunc %s %s to %s", iv, ty, val, dst);
+    else if (ty && ty[0] == 'i')
+        ll_emitf("%s = trunc %s %s to %s", iv, ty, val, dst);
+    else
+        ll_emitf("%s = trunc i64 %s to %s", iv, val, dst);
+    return iv;
+}
+
+/* Lower a direct __atomic_<op>_<size> helper call inline to LLVM atomics.
+   Returns 1 when handled, setting *out_val to the i64 result or NULL for void. */
+static int ll_try_emit_atomic(const char *name, char **argvals,
+                              char **argtypes, int nb_args,
+                              char **out_val)
+{
+    const char *p = name + 9; /* after "__atomic_" */
+    const char *us = strrchr(p, '_');
+    const char *op;
+    int oplen, size, align;
+    const char *ity;
+    char *addr;
+    char *val, *old, *res;
+
+    *out_val = NULL;
+    if (!us || us == p)
+        return 0;
+    size = atoi(us + 1);
+    if (size != 1 && size != 2 && size != 4 && size != 8)
+        return 0;
+    oplen = (int)(us - p);
+    op = p;
+    ity = ll_int_llvm_type(size);
+    align = size;
+    if (nb_args < 1 || !argtypes[0] || strcmp(argtypes[0], "ptr"))
+        return 0;
+    addr = argvals[0];
+
+    if (ll_atomic_op_eq(op, oplen, "store")) {
+        if (nb_args < 2)
+            return 0;
+        val = ll_atomic_operand(argvals[1], argtypes[1], size);
+        ll_emitf("store atomic %s %s, ptr %s seq_cst, align %d",
+                 ity, val, addr, align);
+        return 1;
+    }
+    if (ll_atomic_op_eq(op, oplen, "load")) {
+        old = ll_newtmp();
+        ll_emitf("%s = load atomic %s, ptr %s seq_cst, align %d",
+                 old, ity, addr, align);
+        *out_val = ll_atomic_result_i64(old, size);
+        return 1;
+    }
+    if (ll_atomic_op_eq(op, oplen, "exchange")) {
+        if (nb_args < 2)
+            return 0;
+        val = ll_atomic_operand(argvals[1], argtypes[1], size);
+        old = ll_newtmp();
+        ll_emitf("%s = atomicrmw xchg ptr %s, %s %s seq_cst, align %d",
+                 old, addr, ity, val, align);
+        *out_val = ll_atomic_result_i64(old, size);
+        return 1;
+    }
+    if (ll_atomic_op_eq(op, oplen, "compare_exchange")) {
+        char *exp_ptr, *exp, *cm, *oldv, *succ, *z;
+        if (nb_args < 3 || !argtypes[1] || strcmp(argtypes[1], "ptr"))
+            return 0;
+        exp_ptr = argvals[1];
+        val = ll_atomic_operand(argvals[2], argtypes[2], size);
+        exp = ll_newtmp();
+        cm = ll_newtmp();
+        oldv = ll_newtmp();
+        succ = ll_newtmp();
+        ll_emitf("%s = load %s, ptr %s, align 1", exp, ity, exp_ptr);
+        ll_emitf("%s = cmpxchg ptr %s, %s %s, %s %s seq_cst seq_cst, align %d",
+                 cm, addr, ity, exp, ity, val, align);
+        ll_emitf("%s = extractvalue { %s, i1 } %s, 0", oldv, ity, cm);
+        ll_emitf("%s = extractvalue { %s, i1 } %s, 1", succ, ity, cm);
+        ll_emitf("store %s %s, ptr %s, align 1", ity, oldv, exp_ptr);
+        z = ll_newtmp();
+        ll_emitf("%s = zext i1 %s to i64", z, succ);
+        *out_val = z;
+        return 1;
+    }
+    {
+        const char *llop = NULL;
+        int return_new = 0;
+        if (ll_atomic_op_eq(op, oplen, "fetch_add")) { llop = "add"; return_new = 0; }
+        else if (ll_atomic_op_eq(op, oplen, "fetch_sub")) { llop = "sub"; return_new = 0; }
+        else if (ll_atomic_op_eq(op, oplen, "fetch_or")) { llop = "or"; return_new = 0; }
+        else if (ll_atomic_op_eq(op, oplen, "fetch_xor")) { llop = "xor"; return_new = 0; }
+        else if (ll_atomic_op_eq(op, oplen, "fetch_and")) { llop = "and"; return_new = 0; }
+        else if (ll_atomic_op_eq(op, oplen, "fetch_nand")) { llop = "nand"; return_new = 0; }
+        else if (ll_atomic_op_eq(op, oplen, "add_fetch")) { llop = "add"; return_new = 1; }
+        else if (ll_atomic_op_eq(op, oplen, "sub_fetch")) { llop = "sub"; return_new = 1; }
+        else if (ll_atomic_op_eq(op, oplen, "or_fetch")) { llop = "or"; return_new = 1; }
+        else if (ll_atomic_op_eq(op, oplen, "xor_fetch")) { llop = "xor"; return_new = 1; }
+        else if (ll_atomic_op_eq(op, oplen, "and_fetch")) { llop = "and"; return_new = 1; }
+        else if (ll_atomic_op_eq(op, oplen, "nand_fetch")) { llop = "nand"; return_new = 1; }
+        if (!llop)
+            return 0;
+        if (nb_args < 2)
+            return 0;
+        val = ll_atomic_operand(argvals[1], argtypes[1], size);
+        old = ll_newtmp();
+        ll_emitf("%s = atomicrmw %s ptr %s, %s %s seq_cst, align %d",
+                 old, llop, addr, ity, val, align);
+        res = old;
+        if (return_new) {
+            char *n = ll_newtmp();
+            if (!strcmp(llop, "add"))
+                ll_emitf("%s = add %s %s, %s", n, ity, old, val);
+            else if (!strcmp(llop, "sub"))
+                ll_emitf("%s = sub %s %s, %s", n, ity, old, val);
+            else if (!strcmp(llop, "or"))
+                ll_emitf("%s = or %s %s, %s", n, ity, old, val);
+            else if (!strcmp(llop, "xor"))
+                ll_emitf("%s = xor %s %s, %s", n, ity, old, val);
+            else if (!strcmp(llop, "and"))
+                ll_emitf("%s = and %s %s, %s", n, ity, old, val);
+            else {
+                char *t = ll_newtmp();
+                ll_emitf("%s = and %s %s, %s", t, ity, old, val);
+                ll_emitf("%s = xor %s %s, -1", n, ity, t);
+            }
+            res = n;
+        }
+        *out_val = ll_atomic_result_i64(res, size);
+        return 1;
+    }
+}
+
 ST_FUNC void gfunc_call(int nb_args)
 {
     CType ftype;
@@ -1615,6 +2110,7 @@ ST_FUNC void gfunc_call(int nb_args)
     CType ret_type;
     int ret_bt;
     int has_sret;
+    int small_ret_size = 0;
     int i;
     char **argvals;
     char **argtypes;
@@ -1642,7 +2138,12 @@ ST_FUNC void gfunc_call(int nb_args)
     ret_bt = ret_type.t & VT_BTYPE;
     if (!fsym)
         ret_bt = VT_VOID;
-    has_sret = (ret_bt == VT_STRUCT);
+    has_sret = 0;
+    if (ret_bt == VT_STRUCT) {
+        small_ret_size = ll_small_struct_abi_size(&ret_type);
+        if (!small_ret_size)
+            has_sret = 1;
+    }
 
     ll_module_ensure(tcc_state);
 
@@ -1684,7 +2185,7 @@ ST_FUNC void gfunc_call(int nb_args)
             is_extra = 1;
         }
         exp_bt = expected.t & VT_BTYPE;
-        if (is_extra && !(sv->r & VT_LVAL)) {
+        if (is_extra && !(sv->r & VT_LVAL) && exp_bt != VT_STRUCT) {
             int b0 = sv->r & VT_VALMASK;
             if (b0 == VT_LOCAL
                 || (b0 == VT_CONST && (sv->r & VT_SYM))) {
@@ -1699,21 +2200,31 @@ ST_FUNC void gfunc_call(int nb_args)
             argtypes[i] = ll_xstrdup("ptr");
             argvals[i] = ll_inttoptr(iv);
         } else if (exp_bt == VT_STRUCT) {
-            /* pass a private copy of the struct via pointer */
             int size, align, slot;
-            char *src, *dst;
+            int small = ll_small_struct_abi_size(&expected);
+            char *src;
             size = type_size(&expected, &align);
             if (size < 1) size = 1;
             if (align < 1) align = 1;
             src = ll_addr(sv);
-            loc = (loc - size) & -align;
-            slot = loc;
-            dst = ll_frame_addr(slot);
-            ll_emitf("call void @llvm.memmove.p0.p0.i64(ptr %s, ptr %s, i64 %d, i1 false)",
-                     dst, src, size);
-            ll_mod_used_memcpy = 1;
-            argtypes[i] = ll_xstrdup("ptr");
-            argvals[i] = dst;
+            if (small) {
+                char *lv = ll_newtmp();
+                ll_emitf("%s = load %s, ptr %s, align 1", lv,
+                         ll_int_llvm_type(small), src);
+                argtypes[i] = ll_xstrdup(ll_int_llvm_type(small));
+                argvals[i] = lv;
+            } else {
+                /* pass a private copy of the struct via pointer */
+                char *dst;
+                loc = (loc - size) & -align;
+                slot = loc;
+                dst = ll_frame_addr(slot);
+                ll_emitf("call void @llvm.memmove.p0.p0.i64(ptr %s, ptr %s, i64 %d, i1 false)",
+                         dst, src, size);
+                ll_mod_used_memcpy = 1;
+                argtypes[i] = ll_xstrdup("ptr");
+                argvals[i] = dst;
+            }
         } else if (ll_is_float_bt(exp_bt)) {
             char *dv;
             if (exp_bt == VT_LDOUBLE)
@@ -1798,6 +2309,8 @@ ST_FUNC void gfunc_call(int nb_args)
                                                    has_sret);
     if (has_sret)
         ret_ll = ll_xstrdup("void");
+    else if (small_ret_size)
+        ret_ll = ll_xstrdup(ll_int_llvm_type(small_ret_size));
     else
         ret_ll = ll_xstrdup(ll_llvm_type(&ret_type));
 
@@ -1809,8 +2322,25 @@ ST_FUNC void gfunc_call(int nb_args)
                   && fsv->sym != NULL);
         if (direct) {
             const char *name = ll_sym_elf_name(fsv->sym);
-            if (!strncmp(name, "__atomic_", 9))
-                tcc_error("LLVM IR target: atomic operations are not supported yet");
+            if (!strncmp(name, "__atomic_", 9)) {
+                char *aval = NULL;
+                if (!ll_try_emit_atomic(name, argvals, argtypes, nb_args,
+                                        &aval))
+                    tcc_error("LLVM IR target: atomic operation '%s' is not supported", name);
+                if (aval)
+                    ll_emitf("store i64 %s, ptr %%vr0, align 8", aval);
+                for (i = 0; i < nb_args; i++) {
+                    tcc_free(argvals[i]);
+                    tcc_free(argtypes[i]);
+                }
+                tcc_free(argvals);
+                tcc_free(argtypes);
+                tcc_free(params);
+                tcc_free(ftype_list);
+                tcc_free(ret_ll);
+                vtop--;
+                return;
+            }
             callee = ll_global_ref(name);
             if (unknown_proto)
                 ll_note_extern_decl(name, ret_ll, "...");
@@ -1850,7 +2380,16 @@ ST_FUNC void gfunc_call(int nb_args)
 
     /* store return value into the return register */
     if (!has_sret && ret_bt != VT_VOID) {
-        if (ret_bt == VT_FLOAT || ret_bt == VT_DOUBLE) {
+        if (small_ret_size) {
+            if (small_ret_size < 8) {
+                char *iv = ll_newtmp();
+                ll_emitf("%s = zext %s %s to i64", iv,
+                         ll_int_llvm_type(small_ret_size), retname);
+                ll_emitf("store i64 %s, ptr %%vr0, align 8", iv);
+            } else {
+                ll_emitf("store i64 %s, ptr %%vr0, align 8", retname);
+            }
+        } else if (ret_bt == VT_FLOAT || ret_bt == VT_DOUBLE) {
             char *dv = retname;
             if (ret_bt == VT_FLOAT) {
                 dv = ll_newtmp();
@@ -2070,6 +2609,27 @@ ST_FUNC void gen_opi(int op)
 ST_FUNC void gen_opl(int op)
 {
     gen_opi(op);
+}
+
+ST_FUNC void gen_va_start(void)
+{
+    char *addr;
+    int base;
+    if (nocode_wanted) {
+        vtop -= 2;
+        return;
+    }
+    /* Drop the 'last' expression; vtop now holds the va_list lvalue. */
+    vtop--;
+    base = vtop->r & VT_VALMASK;
+    if (base == VT_LLOCAL)
+        base = VT_LOCAL;
+    if ((vtop->r & VT_LVAL) == 0 || base != VT_LOCAL)
+        tcc_error("__builtin_va_start expects a local variable");
+    addr = ll_addr(vtop);
+    ll_emitf("call void @llvm.va_start.p0(ptr %s)", addr);
+    ll_mod_used_va_start = 1;
+    vtop--;
 }
 
 ST_FUNC void gen_opf(int op)
@@ -2488,6 +3048,18 @@ ST_FUNC void gfunc_epilog(void)
         int ret_bt = ll_fn_ret.t & VT_BTYPE;
         if (ll_fn_struct_ret || ret_bt == VT_VOID) {
             ll_emit_termf("ret void");
+        } else if (ret_bt == VT_STRUCT && ll_fn_small_ret_size) {
+            char *v = ll_newtmp();
+            ll_emitf("%s = load i64, ptr %%vr0, align 8", v);
+            if (ll_fn_small_ret_size == 8) {
+                ll_emit_termf("ret i64 %s", v);
+            } else {
+                char *t = ll_newtmp();
+                ll_emitf("%s = trunc i64 %s to %s", t, v,
+                         ll_int_llvm_type(ll_fn_small_ret_size));
+                ll_emit_termf("ret %s %s",
+                              ll_int_llvm_type(ll_fn_small_ret_size), t);
+            }
         } else if (ret_bt == VT_FLOAT || ret_bt == VT_DOUBLE) {
             char *d = ll_newtmp();
             ll_emitf("%s = load double, ptr %%vr6, align 8", d);
@@ -2530,6 +3102,8 @@ ST_FUNC void gfunc_epilog(void)
 
     if (ll_fn_struct_ret)
         ret_ll = ll_xstrdup("void");
+    else if (ll_fn_small_ret_size)
+        ret_ll = ll_xstrdup(ll_int_llvm_type(ll_fn_small_ret_size));
     else
         ret_ll = ll_xstrdup(ll_llvm_type(&ll_fn_ret));
     param_defs = ll_build_param_defs(&ll_fn_ret, ll_fn_sym->type.ref,
@@ -2541,7 +3115,12 @@ ST_FUNC void gfunc_epilog(void)
     tcc_free((void *)fn_ref);
 
     ll_str_init(&ftxt);
-    ll_str_addf(&ftxt, "define %s %s(%s) {\n", ret_ll, fn_ref_str, param_defs);
+    ll_str_addf(&ftxt, "define %s%s %s(%s)",
+                ll_fn_internal ? "internal " : "dso_local ",
+                ret_ll, fn_ref_str, param_defs);
+    if (ll_fn_dbg_id)
+        ll_str_addf(&ftxt, " !dbg !%d", ll_fn_dbg_id);
+    ll_str_add(&ftxt, " {\n");
     ll_str_add(&ftxt, "entry:\n");
     ll_str_addf(&ftxt, "  %%frame = alloca [%d x i8], align 16\n", total);
     ll_str_addf(&ftxt, "  %%frame_base = getelementptr i8, ptr %%frame, i64 %d\n",
@@ -2661,6 +3240,149 @@ static void ll_print_byte_string(LLStr *out, const unsigned char *data, int len)
     for (i = 0; i < len; i++)
         ll_str_addf(out, "\\%02X", data[i]);
     ll_str_add(out, "\"");
+}
+
+/* Emit thread_local globals for defined TLS symbols plus external decls. */
+static void ll_emit_tls_globals(TCCState *s1, LLStr *out)
+{
+    int i, j, nsyms;
+    nsyms = (int)(s1->symtab->data_offset / sizeof(ElfSym));
+    for (i = 1; i < nsyms; i++) {
+        ElfSym *es = &((ElfSym *)s1->symtab->data)[i];
+        Section *sec;
+        const char *sname;
+        char *name, *ref;
+        int stype = es->st_info & 0xf;
+        int bind = es->st_info >> 4;
+        int local;
+        long long base_off, size;
+        LLRelocInfo *rels = NULL;
+        int nrel = 0, caprel = 0;
+        int is_nobits;
+
+        if (es->st_shndx <= 0 || es->st_shndx >= s1->nb_sections)
+            continue;
+        sec = s1->sections[es->st_shndx];
+        if (!sec || !(sec->sh_flags & SHF_TLS))
+            continue;
+        if (stype == STT_SECTION || stype == STT_FILE)
+            continue;
+        sname = ll_elf_sym_name_idx(s1, i);
+        if (!sname[0])
+            continue;
+        if (es->st_size == 0)
+            continue;
+        name = ll_tls_sym_name(s1, i);
+        local = (bind == STB_LOCAL);
+        base_off = (long long)es->st_value;
+        size = (long long)es->st_size;
+        is_nobits = (sec->sh_type == SHT_NOBITS);
+        if (sec->reloc) {
+            int n = (int)(sec->reloc->data_offset / sizeof(ElfW_Rel));
+            for (j = 0; j < n; j++) {
+                ElfW_Rel *rel = &((ElfW_Rel *)sec->reloc->data)[j];
+                long long off = (long long)rel->r_offset;
+                if (off >= base_off && off + 8 <= base_off + size) {
+                    if (nrel >= caprel) {
+                        caprel = caprel * 2 + 8;
+                        rels = tcc_realloc(rels, caprel * sizeof(LLRelocInfo));
+                    }
+                    rels[nrel].off = off - base_off;
+                    rels[nrel].symidx = (int)ELFW(R_SYM)(rel->r_info);
+                    rels[nrel].type = (int)ELFW(R_TYPE)(rel->r_info);
+                    rels[nrel].addend = (long long)rel->r_addend;
+                    nrel++;
+                }
+            }
+            if (nrel > 1)
+                qsort(rels, nrel, sizeof(LLRelocInfo), ll_reloc_cmp);
+        }
+        ref = ll_global_ref(name);
+        if (is_nobits || nrel == 0) {
+            if (is_nobits) {
+                ll_str_addf(out, "%s = %s thread_local global [%d x i8] zeroinitializer, align 16\n",
+                            ref, local ? "internal" : "dso_local",
+                            (int)size);
+            } else {
+                ll_str_addf(out, "%s = %s thread_local global ",
+                            ref, local ? "internal" : "dso_local");
+                ll_print_byte_string(out, sec->data + base_off, (int)size);
+                ll_str_add(out, ", align 16\n");
+            }
+        } else {
+            int cursor = 0, first = 1;
+            LLStr typ, init;
+            ll_str_init(&typ);
+            ll_str_init(&init);
+            for (j = 0; j < nrel; j++) {
+                int off = (int)rels[j].off;
+                if (off > cursor) {
+                    if (!first) {
+                        ll_str_add(&typ, ", ");
+                        ll_str_add(&init, ", ");
+                    }
+                    ll_str_addf(&typ, "[%d x i8]", off - cursor);
+                    ll_print_byte_string(&init, sec->data + base_off + cursor,
+                                         off - cursor);
+                    first = 0;
+                }
+                if (!first) {
+                    ll_str_add(&typ, ", ");
+                    ll_str_add(&init, ", ");
+                }
+                ll_str_add(&typ, "ptr");
+                {
+                    int is_func = 0;
+                    char *cptr = ll_sym_const_ptr(rels[j].symidx,
+                                                  rels[j].addend, s1,
+                                                  &is_func);
+                    ll_str_addf(&init, "ptr %s", cptr);
+                    tcc_free(cptr);
+                }
+                first = 0;
+                cursor = off + 8;
+            }
+            if (cursor < (int)size) {
+                if (!first) {
+                    ll_str_add(&typ, ", ");
+                    ll_str_add(&init, ", ");
+                }
+                ll_str_addf(&typ, "[%d x i8]", (int)size - cursor);
+                ll_print_byte_string(&init, sec->data + base_off + cursor,
+                                     (int)size - cursor);
+                first = 0;
+            }
+            if (first) {
+                ll_str_add(&typ, "[0 x i8]");
+                ll_str_add(&init, "zeroinitializer");
+            }
+            ll_str_addf(out, "%s = %s thread_local global <{ %s }> <{ %s }>, align 16\n",
+                        ref, local ? "internal" : "dso_local", typ.p, init.p);
+            ll_str_free(&typ);
+            ll_str_free(&init);
+        }
+        tcc_free(ref);
+        tcc_free(name);
+        tcc_free(rels);
+    }
+
+    for (i = 0; i < ll_mod_nextern_tls; i++) {
+        const char *name = ll_mod_extern_tls[i];
+        int found = 0;
+        for (j = 1; j < nsyms; j++) {
+            ElfSym *es = &((ElfSym *)s1->symtab->data)[j];
+            const char *sname = ll_elf_sym_name_idx(s1, j);
+            if (!strcmp(sname, name) && es->st_shndx != SHN_UNDEF) {
+                found = 1;
+                break;
+            }
+        }
+        if (!found) {
+            char *ref = ll_global_ref(name);
+            ll_str_addf(out, "%s = external thread_local global i8\n", ref);
+            tcc_free(ref);
+        }
+    }
 }
 
 static void ll_emit_sections(TCCState *s1, LLStr *out)
@@ -2788,29 +3510,87 @@ static void ll_emit_sections(TCCState *s1, LLStr *out)
     }
 }
 
+static int ll_exportable_sym_name(const char *name)
+{
+    if (!name || !name[0])
+        return 0;
+    if (name[0] == '<' || name[0] == '.' || name[0] == '$')
+        return 0;
+    if (name[0] == 'L' && name[1] == '.')
+        return 0;
+    return 1;
+}
+
 static void ll_emit_common_and_aliases(TCCState *s1, LLStr *out)
 {
     int i, nsyms;
-    /* common symbols */
     nsyms = (int)(s1->symtab->data_offset / sizeof(ElfSym));
+
+    /* common symbols */
     for (i = 1; i < nsyms; i++) {
         ElfSym *es = &((ElfSym *)s1->symtab->data)[i];
         const char *name;
-        int align;
+        int align, local;
         if (es->st_shndx != SHN_COMMON)
             continue;
         name = ll_elf_sym_name_idx(s1, i);
         align = (int)es->st_value;
         if (align < 1)
             align = 1;
+        local = ((es->st_info >> 4) == STB_LOCAL);
+        if (!ll_exportable_sym_name(name))
+            continue;
         {
             char *ref = ll_global_ref(name);
-            ll_str_addf(out, "%s = internal global [%d x i8] zeroinitializer, align %d\n",
-                        ref, (int)es->st_size, align);
+            ll_str_addf(out, "%s = %s%s [%d x i8] zeroinitializer, align %d\n",
+                        ref, local ? "internal " : "common ",
+                        local ? "global" : "global",
+                        (int)es->st_size, align);
             tcc_free(ref);
         }
     }
-    /* aliases for names referenced before their definition */
+
+    /* Exported data symbols: alias the named symbol into the section data. */
+    for (i = 1; i < nsyms; i++) {
+        ElfSym *es = &((ElfSym *)s1->symtab->data)[i];
+        const char *name;
+        int bind = es->st_info >> 4;
+        int stype = es->st_info & 0xf;
+        int shndx = es->st_shndx;
+        Section *sec;
+        char *ref, *sbase;
+        if (bind == STB_LOCAL)
+            continue;
+        if (stype != STT_OBJECT && stype != STT_NOTYPE)
+            continue;
+        if (shndx == SHN_UNDEF || shndx == SHN_COMMON || shndx == SHN_ABS)
+            continue;
+        if (shndx <= 0 || shndx >= s1->nb_sections)
+            continue;
+        sec = s1->sections[shndx];
+        if (!sec || sec == ll_text_section(s1)
+            || (sec->sh_flags & SHF_EXECINSTR)
+            || (sec->sh_flags & SHF_TLS)
+            || (sec->sh_flags & 0x80000000)
+            || !(sec->sh_flags & SHF_ALLOC)
+            || sec->data_offset == 0)
+            continue;
+        name = ll_elf_sym_name_idx(s1, i);
+        if (!ll_exportable_sym_name(name))
+            continue;
+        ref = ll_global_ref(name);
+        sbase = ll_section_global(shndx);
+        if (es->st_value == 0) {
+            ll_str_addf(out, "%s = alias i8, ptr %s\n", ref, sbase);
+        } else {
+            ll_str_addf(out, "%s = alias i8, ptr getelementptr inbounds (i8, ptr %s, i64 %lld)\n",
+                        ref, sbase, (long long)es->st_value);
+        }
+        tcc_free(ref);
+        tcc_free(sbase);
+    }
+
+    /* external data declarations for unresolved references */
     for (i = 0; i < ll_mod_nextern_globals; i++) {
         const char *name = ll_mod_extern_globals[i];
         int j;
@@ -2820,26 +3600,8 @@ static void ll_emit_common_and_aliases(TCCState *s1, LLStr *out)
             const char *sname = ll_elf_sym_name_idx(s1, j);
             if (strcmp(sname, name))
                 continue;
-            if (es->st_shndx == SHN_COMMON) {
-                found = 1;
-                break;
-            }
-            if (es->st_shndx > 0 && es->st_shndx < s1->nb_sections) {
-                Section *sec = s1->sections[es->st_shndx];
-                if (sec && sec != ll_text_section(s1)
-                    && !(sec->sh_flags & SHF_EXECINSTR)) {
-                    char *ref = ll_global_ref(name);
-                    char *sbase = ll_section_global(es->st_shndx);
-                    ll_str_addf(out, "%s = alias i8, ptr getelementptr inbounds (i8, ptr %s, i64 %lld)\n",
-                                ref, sbase, (long long)es->st_value);
-                    tcc_free(ref);
-                    tcc_free(sbase);
-                    found = 1;
-                    break;
-                }
-            }
             if (es->st_shndx != SHN_UNDEF) {
-                found = 1; /* defined as function or other */
+                found = 1;
                 break;
             }
         }
@@ -2912,13 +3674,8 @@ ST_FUNC int tcc_output_llvm(TCCState *s1, const char *filename)
     if (s1->do_omni)
         return ll_output_error(s1, "LLVM IR target: omni debugger is not supported yet");
     if (s1->do_debug)
-        return ll_output_error(s1, "LLVM IR target: debug info is not supported yet");
-    for (sh = 1; sh < s1->nb_sections; sh++) {
-        Section *sec = s1->sections[sh];
-        if (sec && (sec->sh_flags & SHF_TLS))
-            return ll_output_error(s1,
-                "LLVM IR target: thread-local storage is not supported yet");
-    }
+        ll_dbg_enabled = 1;
+    (void)sh;
 
     ll_str_init(&out);
     ll_str_add(&out, "; ModuleID = 'ccap'\n");
@@ -2931,9 +3688,23 @@ ST_FUNC int tcc_output_llvm(TCCState *s1, const char *filename)
     if (ll_mod_used_memcpy)
         ll_str_add(&out,
             "declare void @llvm.memmove.p0.p0.i64(ptr, ptr, i64, i1)\n");
+    if (ll_mod_used_va_start)
+        ll_str_add(&out, "declare void @llvm.va_start.p0(ptr)\n");
+    if (ll_mod_used_tls)
+        ll_str_add(&out, "declare ptr @llvm.threadlocal.address.p0(ptr)\n");
+
+    if (ll_dbg_enabled) {
+        int fid = ll_dbg_cur_file_id ? ll_dbg_cur_file_id
+                                     : ll_dbg_get_file("<unknown>");
+        ll_dbg_ensure_cu(fid);
+        ll_str_addf(&out, "!llvm.dbg.cu = !{!%d}\n", ll_dbg_cu_id);
+        ll_str_addf(&out, "!llvm.module.flags = !{!%d, !%d}\n\n",
+                    ll_dbg_flag_ver_id, ll_dbg_flag_wchar_id);
+    }
 
     ll_emit_common_and_aliases(s1, &out);
     ll_emit_sections(s1, &out);
+    ll_emit_tls_globals(s1, &out);
 
     for (i = 0; i < ll_mod_nfuncs; i++) {
         ll_str_add(&out, "\n");
@@ -2941,6 +3712,11 @@ ST_FUNC int tcc_output_llvm(TCCState *s1, const char *filename)
         ll_str_add(&out, "\n");
     }
     ll_emit_decls(s1, &out);
+
+    if (ll_dbg_enabled && ll_dbg_nodes.p) {
+        ll_str_add(&out, "\n");
+        ll_str_add(&out, ll_dbg_nodes.p);
+    }
 
     fp = fopen(filename, "wb");
     if (!fp) {
