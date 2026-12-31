@@ -1,0 +1,23 @@
+import core.stdc.stdio;
+
+int add(int a, int b)
+{
+    return a + b;
+}
+
+int fact(int n)
+{
+    if (n <= 1)
+        return 1;
+    return n * fact(n - 1);
+}
+
+int main()
+{
+    int sum = 0;
+    int i;
+    for (i = 0; i < 5; i++)
+        sum = add(sum, i);
+    printf("sum=%d fact=%d\n", sum, fact(6));
+    return sum;
+}

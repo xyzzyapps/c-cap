@@ -29,6 +29,9 @@ Language spec: [doc/SPEC.md](doc/SPEC.md) · Grammar: [doc/c_cap_grammar.ebnf](d
 - Omniscient debugger: `ccap omni file.ccap` records an execution timeline
   (line events, call frames, typed local values and value history, stdout/stderr)
   and opens a local browser viewer with forward and backward timeline stepping
+- LLVM IR target: separate `ccap-llvm` executable / `libccap-llvm` library emit
+  textual LLVM IR (`.ll`) from `.ccap` sources using the same frontend and
+  dialect semantics (no LLVM library dependency in `ccap`)
 
 ## Build and run
 
@@ -42,6 +45,35 @@ build/Release/ccap.exe run examples/064_ex1.ccap
 ccap build file.ccap
 ccap run file.ccap
 ```
+
+## LLVM IR target
+
+`ccap-llvm` is a separate compiler target (`TCC_TARGET_LLVM`) built from the
+same frontend. It writes textual LLVM IR instead of native code; `ccap` itself
+stays dependency-free of LLVM.
+
+```powershell
+cmake --build build --target ccap-llvm
+build/ccap-llvm.exe -o hello.ll examples/hello.ccap
+llvm-as hello.ll -o hello.bc
+llc -filetype=obj hello.ll -o hello.obj
+clang hello.obj -o hello.exe -lmsvcrt-os
+.\hello.exe
+```
+
+On Linux/macOS omit `-lmsvcrt-os`. With MSYS2 UCRT on Windows that flag resolves
+TCC helper stdio imports (`__iob_func`). Without `-o`, `ccap-llvm file.ccap`
+writes `file.ll`. Supported: functions, scalar/pointer params and locals,
+structs/unions/bitfields, arrays, strings and globals with relocations, control
+flow, recursion, calls and variadic calls, function pointers, plus the dialect
+lowering for defer/contracts/assert/refinement helpers. Unsupported constructs
+fail with explicit errors (native `run`/`omni`, `-g` debug info, TLS, atomics,
+inline asm, variadic function definitions, VLAs). See
+[doc/SPEC.md](doc/SPEC.md) for the architecture and limitations.
+
+Tests: `python scripts/run_llvm_tests.py` (validates with `llvm-as`, links with
+`llc` + `clang`, and compares stdout/exit with native `ccap run`; also checks
+the explicit error diagnostics).
 
 ## Omniscient debugger
 
@@ -82,6 +114,7 @@ parameters; single-threaded programs; common stdio output (`printf`, `fprintf`,
 `puts`, `putchar`, `fputs`, `fputc`). See [doc/SPEC.md](doc/SPEC.md) for the
 trace format and detailed limitations.
 
-Tests: `python scripts/run_ported_tests.py` (compiler suite) and
+Tests: `python scripts/run_ported_tests.py` (compiler suite),
 `python scripts/run_omni_tests.py` (omni debugger bundle + viewer model checks;
-requires Node).
+requires Node), and `python scripts/run_llvm_tests.py` (LLVM IR target; requires
+`llvm-as`, `llc`, and `clang`).

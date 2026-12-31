@@ -264,6 +264,9 @@ static char *default_outputfile(TCCState *s, const char *first_file)
         name = "a";
     strcpy(buf, name);
     ext = tcc_fileextension(buf);
+#ifdef TCC_TARGET_LLVM
+    strcpy(ext, ".ll");
+#else
 #ifdef TCC_TARGET_PE
     if (s->output_type == TCC_OUTPUT_DLL)
         strcpy(ext, ".dll");
@@ -276,6 +279,7 @@ static char *default_outputfile(TCCState *s, const char *first_file)
         strcpy(ext, ".o");
     else
         strcpy(buf, "a.out");
+#endif
     return tcc_strdup(buf);
 }
 
@@ -537,6 +541,15 @@ redo:
     set_environment(s);
     if (s->output_type == 0)
         s->output_type = TCC_OUTPUT_EXE;
+#ifdef TCC_TARGET_LLVM
+    if (s->output_type == TCC_OUTPUT_MEMORY) {
+        if (s->do_omni)
+            tcc_error_noabort("LLVM IR target: omni debugger is not supported yet");
+        else
+            tcc_error_noabort("LLVM IR target: -run is not supported; compile to .ll and run with clang/lli");
+        goto err;
+    }
+#endif
     ret = tcc_set_output_type(s, s->output_type);
     if (ppfp)
         s->ppfp = ppfp;

@@ -1,0 +1,6 @@
+__thread int tls_value = 3;
+
+int main()
+{
+    return tls_value;
+}

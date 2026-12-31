@@ -139,7 +139,7 @@ fn main() -> int {
         <button class="filter-btn" type="button" data-filter="modules" aria-pressed="false">Modules</button>
         <button class="filter-btn" type="button" data-filter="methods" aria-pressed="false">Methods</button>
         <button class="filter-btn" type="button" data-filter="tooling" aria-pressed="false">Tooling</button>
-        <span class="filter-count" id="filter-count">20 features</span>
+        <span class="filter-count" id="filter-count">21 features</span>
       </div>
 
       <div class="feature-grid" id="feature-grid">
@@ -343,6 +343,16 @@ $ ccap -trace run app.ccap
 $ ccap -check-leaks run app.ccap
 $ ccap -version=demo_feature run app.ccap
 $ ccap test</code></pre>
+        </article>
+
+        <article class="feature-card reveal" data-cat="tooling">
+          <div class="card-top"><span class="card-tag">Tooling</span></div>
+          <h3>LLVM IR target</h3>
+          <p><code>ccap-llvm</code> (and <code>libccap-llvm</code>) emits textual <code>.ll</code> from the same frontend and dialect lowering. Validate with <code>llvm-as</code>, build with <code>llc</code> + <code>clang</code>; native <code>ccap</code> stays free of LLVM dependencies.</p>
+          <pre><code class="js-code">$ ccap-llvm -o hello.ll hello.ccap
+$ llvm-as hello.ll -o hello.bc
+$ llc -filetype=obj hello.ll -o hello.obj
+$ clang hello.obj -o hello.exe -lmsvcrt-os</code></pre>
         </article>
 
         <article class="feature-card reveal" data-cat="tooling">
@@ -717,6 +727,7 @@ hello from c cap
 <span class="prompt">$</span> ccap -json-errors build app.ccap
 <span class="prompt">$</span> ccap -version=demo_feature run app.ccap
 <span class="prompt">$</span> ccap -no-refine-check run app.ccap
+<span class="prompt">$</span> ccap-llvm -o app.ll app.ccap
 <span class="prompt">$</span> ccap test</code></pre>
           <div class="flag-row">
             <span><code>ccap omni</code></span>
@@ -727,6 +738,7 @@ hello from c cap
             <span><code>-json-errors</code></span>
             <span><code>-version=Name</code></span>
             <span><code>-no-refine-check</code></span>
+            <span><code>ccap-llvm</code></span>
             <span><code>ccap test</code></span>
           </div>
         </div>
@@ -741,7 +753,7 @@ cd c-cap
 cmake -B build
 cmake --build build --config Release
 build/Release/ccap.exe run examples/064_ex1.ccap</code></pre>
-          <p class="quickstart-note">With a gcc/Ninja build the binary lands at <code>build/ccap.exe</code>. CMake options select <code>x86_64</code>, <code>i386</code>, <code>arm64</code>, or <code>arm</code> and <code>WIN32</code>, <code>ELF</code>, or <code>MACHO</code>.</p>
+          <p class="quickstart-note">With a gcc/Ninja build the binary lands at <code>build/ccap.exe</code>; <code>cmake --build build --target ccap-llvm</code> adds the textual LLVM IR target at <code>build/ccap-llvm.exe</code>. CMake options select <code>x86_64</code>, <code>i386</code>, <code>arm64</code>, or <code>arm</code> and <code>WIN32</code>, <code>ELF</code>, or <code>MACHO</code>.</p>
           <div class="doc-links">
             <a class="doc-link" href="https://github.com/xyzzyapps/c-cap/blob/master/README.md" target="_blank" rel="noopener">
               <span>README</span><strong>Overview &amp; build</strong>

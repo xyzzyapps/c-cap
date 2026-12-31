@@ -1,0 +1,41 @@
+import core.stdc.stdio;
+
+refined int Pos where (this > 0);
+
+int add10(int x)
+in {
+    assert(x > 0);
+}
+out (result) {
+    assert(result >= 10);
+}
+{
+    return x + 10;
+}
+
+int inc(int x)
+out (result) {
+    assert(result == x + 1);
+}
+=> x + 1;
+
+void defer_order()
+{
+    defer printf("defer1\n");
+    {
+        defer printf("defer2\n");
+        printf("body\n");
+    }
+}
+
+int main()
+{
+    Pos p = 3;
+    printf("pos=%d\n", cast(int) p);
+    p = 9;
+    printf("pos2=%d\n", cast(int) p);
+    printf("calls=%d,%d\n", add10(5), inc(41));
+    defer_order();
+    assert(add10(1) == 11);
+    return 0;
+}

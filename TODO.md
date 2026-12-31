@@ -1,5 +1,25 @@
 # TODO
 
+## LLVM IR target (Phase 1 complete)
+
+- [x] Target plumbing: `TCC_TARGET_LLVM`, `targets/llvm/llvm-gen.c`, separate CMake
+  `ccap-llvm` / `libccap-llvm` target, `.ll` output CLI, reject `run`/`omni`
+- [x] Phase 1 LLVM IR backend: virtual-register/alloca model, functions,
+  params/locals, scalars, pointers/arrays/structs basics, globals/strings,
+  control flow, calls/varargs, external libc declarations; explicit errors for
+  TLS, atomics, inline asm, variadic definitions, debug info, non-PE long double
+- [x] LLVM IR test runner (`scripts/run_llvm_tests.py`): `llvm-as` validation,
+  `clang`/`llc` executable build, stdout/exit comparison with native `ccap`;
+  16 tests passing on gcc/Ninja and MSVC (9 positive fixtures + 4 error
+  fixtures + 3 CLI rejections)
+- [x] Phase 2 dialect/aggregate coverage verified through frontend lowering:
+  structs/unions/bitfields, fn pointers, nested functions/captures, slices,
+  defer/contracts/assert/refinement helpers, methods/classes, let/capsules
+  (existing `test-d` suite passes through `ccap-llvm` except tests requiring
+  native `-trace`/`-check-leaks` options, atomics, variadic definitions, inline
+  asm, and Windows UCRT `realloc` in-place assumptions in 071)
+- [x] Docs: README, doc/SPEC.md, doc/TUTORIAL.md, site updates for LLVM IR target
+
 ## Omniscient debugger (completed)
 
 - [x] Compiler metadata + instrumentation (`ccap omni`): line events, function

@@ -1,0 +1,55 @@
+import core.stdc.stdio;
+
+struct Inner { int x; int y; };
+struct Outer { struct Inner in; int z; };
+union U { int i; char[4] c; };
+struct BF { unsigned a : 3; signed b : 5; unsigned c : 8; };
+struct Item { int id; char* name; };
+struct Item[3] items = {{1, "one"}, {2, "two"}, {3, "three"}};
+
+struct Inner make(int x, int y)
+{
+    struct Inner p;
+    p.x = x;
+    p.y = y;
+    return p;
+}
+
+int sum_inner(struct Inner p)
+{
+    p.x += 10;
+    return p.x + p.y;
+}
+
+int main()
+{
+    struct Inner a = make(5, 6);
+    struct Inner b;
+    struct Outer o;
+    union U u;
+    struct BF bf;
+    struct Item[2] local = {{7, "seven"}, {8, "eight"}};
+    int i;
+
+    b = a;
+    b.x = 100;
+    o.in.x = 11;
+    o.in.y = 22;
+    o.z = 33;
+    u.i = 0x41424344;
+    bf.a = 5;
+    bf.b = -3;
+    bf.c = 200;
+
+    printf("a=%d,%d b=%d,%d\n", a.x, a.y, b.x, b.y);
+    printf("sum=%d o=%d,%d,%d\n", sum_inner(a), o.in.x, o.in.y, o.z);
+    printf("u=%c%c%c%c bf=%u,%d,%u\n", u.c[0], u.c[1], u.c[2], u.c[3],
+           bf.a, bf.b, bf.c);
+    for (i = 0; i < 3; i++)
+        printf("item=%d:%s ", items[i].id, items[i].name);
+    printf("\n");
+    for (i = 0; i < 2; i++)
+        printf("local=%d:%s ", local[i].id, local[i].name);
+    printf("\n");
+    return 0;
+}

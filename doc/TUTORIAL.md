@@ -32,6 +32,7 @@ See [SPEC.md](SPEC.md) for the language spec.
 20. [Showcase](#20-showcase)
 21. [CLI](#21-cli)
 22. [Omniscient debugger](#22-omniscient-debugger)
+23. [LLVM IR target](#23-llvm-ir-target)
 
 ---
 
@@ -789,3 +790,41 @@ single-threaded programs, and common stdio output calls (`printf`, `fprintf`,
 `puts`, `putchar`, `fputs`, `fputc`). Value editing is post-hoc via rerun
 (`-omni-override`), not live memory mutation. Globals, heap field watches, raw
 OS writes, and standalone compiled executables are not recorded in this version.
+
+---
+
+## 23. LLVM IR target
+
+`ccap-llvm` is a separate target built from the same frontend. It emits textual
+LLVM IR (`.ll`) instead of native machine code:
+
+```powershell
+cmake --build build --target ccap-llvm
+build/ccap-llvm.exe -o hello.ll hello.ccap
+llvm-as hello.ll -o hello.bc
+llc -filetype=obj hello.ll -o hello.obj
+clang hello.obj -o hello.exe -lmsvcrt-os
+.\hello.exe
+```
+
+On Linux/macOS omit `-lmsvcrt-os`. With MSYS2 UCRT on Windows it resolves TCC
+helper stdio imports (`__iob_func`). Without `-o`, `ccap-llvm hello.ccap`
+writes `hello.ll`.
+
+The LLVM target keeps the `.ccap` dialect semantics: contracts, `defer`,
+`assert`, refined types, structs/unions/bitfields, slices, nested functions,
+methods/classes, and capsules lower through the same frontend into core
+operations, then `targets/llvm/llvm-gen.c` emits LLVM IR for functions, virtual
+registers, frame locals, globals/strings, control flow, calls, and struct
+copies.
+
+Current limitations are explicit compiler errors: `run`/`omni`, `-g` debug
+info, TLS, atomics, inline asm, variadic function definitions, and non-PE
+`long double`. VLAs remain rejected by the dialect parser. Tests:
+
+```powershell
+python scripts/run_llvm_tests.py
+```
+
+The runner validates every fixture with `llvm-as`, builds an executable with
+`llc` + `clang`, and compares stdout/exit status with native `ccap run`.

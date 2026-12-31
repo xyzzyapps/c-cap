@@ -1,0 +1,36 @@
+import core.stdc.stdio;
+
+int manyargs(int a, int b, int c, int d, int e, int f, int g, int h)
+{
+    return a + 2 * b + 3 * c + 4 * d + 5 * e + 6 * f + 7 * g + 8 * h;
+}
+
+char retchar(int x) { return cast(char) (x - 300); }
+short retshort(int x) { return cast(short) (x - 300); }
+float retfloat(float a, float b) { return a + b * 2.0f; }
+double retdouble(double a, double b, double c, double d, double e)
+{
+    return a + b + c + d + e;
+}
+
+int even(int n);
+int odd(int n) { return n == 0 ? 0 : even(n - 1); }
+int even(int n) { return n == 0 ? 1 : odd(n - 1); }
+
+int main()
+{
+    char c = -5;
+    unsigned char uc = 250;
+    short s = -300;
+    float f = 1.25f;
+    double d = 2.5;
+    printf("many=%d\n", manyargs(1, 2, 3, 4, 5, 6, 7, 8));
+    printf("ret=%d,%d,%.3f,%.2f\n",
+           cast(int) retchar(44), cast(int) retshort(44),
+           cast(double) retfloat(1.5f, 2.25f),
+           retdouble(1.5, 2.5, 3.0, 4.25, 5.75));
+    printf("varargs=%d %d %d %.2f %.2f\n", c, uc, s, cast(double) f, d);
+    printf("varargs2=%d %d %d %.2f %.2f\n", c, uc, s, f, d);
+    printf("mutual=%d,%d,%d\n", even(10), odd(9), even(7));
+    return 0;
+}

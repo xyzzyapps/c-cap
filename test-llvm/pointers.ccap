@@ -1,0 +1,28 @@
+import core.stdc.stdio;
+
+struct Pair { int a; int b; };
+struct Pair gp = {3, 4};
+
+int inc(int x) { return x + 1; }
+int dec(int x) { return x - 1; }
+int apply(int (*f)(int), int x) { return f(x); }
+
+int main()
+{
+    int[5] values = {10, 20, 30, 40, 50};
+    int* p = &values[0];
+    struct Pair[2] pairs = {{1, 2}, {3, 4}};
+    struct Pair* pp = &pairs[1];
+    int (*fp)(int) = &inc;
+    int (*fp2)(int) = dec;
+    int v1 = *p++;
+    int v2 = *p;
+    int v3 = *++p;
+    printf("v=%d,%d,%d diff=%d\n",
+           v1, v2, v3, cast(int) (&values[4] - &values[0]));
+    printf("pair=%d,%d gp=%d,%d\n",
+           pp->a, pp->b, gp.a, gp.b);
+    printf("fn=%d,%d,%d,%d\n",
+           fp(10), (*fp)(20), fp2(10), apply(inc, 30));
+    return 0;
+}

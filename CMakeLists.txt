@@ -77,23 +77,25 @@ message(STATUS "Configuring CCAP target architecture: ${CCAP_TARGET_ARCH}")
 message(STATUS "Configuring CCAP target OS platform: ${CCAP_TARGET_OS}")
 
 # Map Architecture choices to macro definitions
+set(CCAP_ARCH_DEFINE "")
 if(CCAP_TARGET_ARCH STREQUAL "x86_64")
-    add_compile_definitions(TCC_TARGET_X86_64)
+    set(CCAP_ARCH_DEFINE TCC_TARGET_X86_64)
 elseif(CCAP_TARGET_ARCH STREQUAL "i386")
-    add_compile_definitions(TCC_TARGET_I386)
+    set(CCAP_ARCH_DEFINE TCC_TARGET_I386)
 elseif(CCAP_TARGET_ARCH STREQUAL "arm64")
-    add_compile_definitions(TCC_TARGET_ARM64)
+    set(CCAP_ARCH_DEFINE TCC_TARGET_ARM64)
 elseif(CCAP_TARGET_ARCH STREQUAL "arm")
-    add_compile_definitions(TCC_TARGET_ARM)
+    set(CCAP_ARCH_DEFINE TCC_TARGET_ARM)
 else()
     message(FATAL_ERROR "Unsupported target architecture: ${CCAP_TARGET_ARCH}")
 endif()
 
 # Map OS choices to macro definitions
+set(CCAP_OS_DEFINE "")
 if(CCAP_TARGET_OS STREQUAL "WIN32")
-    add_compile_definitions(TCC_TARGET_PE)
+    set(CCAP_OS_DEFINE TCC_TARGET_PE)
 elseif(CCAP_TARGET_OS STREQUAL "MACHO")
-    add_compile_definitions(TCC_TARGET_MACHO)
+    set(CCAP_OS_DEFINE TCC_TARGET_MACHO)
 elseif(CCAP_TARGET_OS STREQUAL "ELF")
     # ELF is the default output format, no OS define is needed
 else()
@@ -116,12 +118,20 @@ include_directories(
 
 # 5. Shared Library Target: libccap
 add_library(libccap SHARED libtcc.c)
-target_compile_definitions(libccap PRIVATE LIBTCC_AS_DLL)
+target_compile_definitions(libccap PRIVATE LIBTCC_AS_DLL ${CCAP_ARCH_DEFINE} ${CCAP_OS_DEFINE})
 
 # 6. Executable Target: ccap
 add_executable(ccap tcc.c)
-target_compile_definitions(ccap PRIVATE ONE_SOURCE=0)
+target_compile_definitions(ccap PRIVATE ONE_SOURCE=0 ${CCAP_ARCH_DEFINE} ${CCAP_OS_DEFINE})
 target_link_libraries(ccap PRIVATE libccap)
+
+# 6b. LLVM IR target: ccap-llvm + libccap-llvm
+add_library(libccap-llvm SHARED libtcc.c)
+target_compile_definitions(libccap-llvm PRIVATE LIBTCC_AS_DLL TCC_TARGET_LLVM ${CCAP_OS_DEFINE} CONFIG_TCC_BCHECK=0 CONFIG_TCC_BACKTRACE=0)
+add_executable(ccap-llvm tcc.c)
+target_compile_definitions(ccap-llvm PRIVATE ONE_SOURCE=0 TCC_TARGET_LLVM ${CCAP_OS_DEFINE} CONFIG_TCC_BCHECK=0 CONFIG_TCC_BACKTRACE=0)
+target_link_libraries(ccap-llvm PRIVATE libccap-llvm)
+add_dependencies(ccap-llvm setup_headers)
 
 # 7. Post-Build Setup: Setup include header directories inside build target
 add_custom_target(setup_headers ALL

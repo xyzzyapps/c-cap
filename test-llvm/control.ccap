@@ -1,0 +1,70 @@
+import core.stdc.stdio;
+
+int side = 0;
+int bump(int v) { side += v; return v; }
+
+int sw(int x)
+{
+    switch (x) {
+        case 0: return 100;
+        case 1: return 101;
+        case 2: return 102;
+        case 3: return 103;
+        case 4: return 104;
+        case 5: return 105;
+        case 6: return 106;
+        case 7: return 107;
+        case 8: return 108;
+        case 9: return 109;
+        default: return -1;
+    }
+}
+
+int bools(int a, int b)
+{
+    int x = a && b;
+    int y = a || b;
+    int z = !a;
+    int c = (a < b);
+    int d = (a == b);
+    int e = (a != b);
+    return x * 10000 + y * 1000 + z * 100 + c * 10 + d * 5 + e * 2;
+}
+
+int main()
+{
+    int i = 0;
+    int j = 0;
+    int total = 0;
+    int a = 5;
+    int b = a++;
+    int c = ++a;
+    int d = a--;
+    int e = --a;
+
+loop:
+    if (i >= 5)
+        goto done;
+    j = 0;
+    while (j < 5) {
+        j++;
+        if (j == 2)
+            continue;
+        if (j == 4)
+            break;
+        total += i * 10 + j;
+    }
+    i++;
+    goto loop;
+done:
+    i = 0;
+    do { i += 2; } while (i < 7);
+    printf("total=%d sw=%d,%d,%d\n", total, sw(0), sw(5), sw(9));
+    printf("inc=%d,%d,%d,%d,%d do=%d\n", a, b, c, d, e, i);
+    printf("short=%d,%d side=%d\n",
+           bump(0) && bump(1), bump(1) || bump(2), side);
+    printf("bools=%d,%d,%d,%d\n",
+           bools(0, 0), bools(1, 0), bools(0, 1), bools(2, 3));
+    printf("tern=%d\n", a < 0 ? 11 : 22);
+    return 0;
+}

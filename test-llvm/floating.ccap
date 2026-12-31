@@ -1,0 +1,27 @@
+import core.stdc.stdio;
+
+double fd(double x, float y)
+{
+    return x * 2.5 + cast(double) y;
+}
+
+int main()
+{
+    int a = -7;
+    int b = 3;
+    unsigned int u = 4000000000u;
+    long long ll = 1234567890123ll;
+    double d = 1.5;
+    float f = 2.25f;
+    double neg = -3.5;
+
+    printf("div=%d mod=%d u=%u\n", a / b, a % b, u / 7u);
+    printf("shr=%d ushr=%u shl=%d\n", a >> 1, u >> 1, 1 << 5);
+    printf("ll=%lld dbl=%.2f fd=%.2f\n", ll, d, fd(d, f));
+    printf("cmp=%d %d %d\n", a < b, a > b, u > 7u);
+    printf("fcmp=%d %d %d %.2f\n",
+           1.5 < 2.5, 2.5 >= 2.5, 1.0 == 1.0, neg);
+    printf("conv=%d,%d %.2f\n",
+           cast(int) neg, cast(int) 7.8, cast(double) -4);
+    return 0;
+}

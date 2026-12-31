@@ -159,7 +159,7 @@ extern long double strtold (const char *__nptr, char **__endptr);
 /* default target is I386 */
 #if !defined(TCC_TARGET_I386) && !defined(TCC_TARGET_ARM) && \
     !defined(TCC_TARGET_ARM64) && \
-    !defined(TCC_TARGET_X86_64)
+    !defined(TCC_TARGET_X86_64) && !defined(TCC_TARGET_LLVM)
 # if defined __x86_64__
 #  define TCC_TARGET_X86_64
 # elif defined __arm__
@@ -355,7 +355,9 @@ extern long double strtold (const char *__nptr, char **__endptr);
 /* include the target specific definitions */
 
 #define TARGET_DEFS_ONLY
-#ifdef TCC_TARGET_I386
+#ifdef TCC_TARGET_LLVM
+# include "targets/llvm/llvm-gen.c"
+#elif defined TCC_TARGET_I386
 # include "targets/i386/i386-gen.c"
 # include "targets/i386/i386-link.c"
 #elif defined TCC_TARGET_X86_64
@@ -973,7 +975,7 @@ struct TCCState {
     unsigned pe_file_align;
     unsigned pe_stack_size;
     addr_t pe_imagebase;
-# if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64)
+# if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64) || defined(TCC_TARGET_LLVM)
     Section *uw_pdata;
     int uw_sym;
     int uw_xsym;
@@ -1767,6 +1769,13 @@ ST_FUNC void gen_cvt_sxtw(void);
 ST_FUNC void gen_cvt_csti(int t);
 #endif
 
+/* ------------ llvm-gen.c ------------ */
+#ifdef TCC_TARGET_LLVM
+ST_FUNC void gen_opl(int op);
+ST_FUNC void gen_cvt_sxtw(void);
+ST_FUNC int tcc_output_llvm(TCCState *s1, const char *filename);
+#endif
+
 /* ------------ arm-gen.c ------------ */
 #ifdef TCC_TARGET_ARM
 #if defined(TCC_ARM_EABI) && !defined(CONFIG_TCC_ELFINTERP)
@@ -1835,7 +1844,7 @@ ST_FUNC int pe_putimport(TCCState *s1, int dllindex, const char *name, addr_t va
 ST_FUNC int pe_setsubsy(TCCState *s1, const char *arg);
 #if defined TCC_TARGET_I386 || defined TCC_TARGET_X86_64
 #endif
-#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64)
+#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64) || defined(TCC_TARGET_LLVM)
 ST_FUNC void pe_add_unwind_data(unsigned start, unsigned end, unsigned stack);
 #endif
 PUB_FUNC int tcc_get_dllexports(const char *filename, char **pp);
@@ -1989,7 +1998,7 @@ dwarf_read_sleb128(unsigned char **ln, unsigned char *end)
 # define CONFIG_DWARF_VERSION 0
 #endif
 
-#if defined TCC_TARGET_X86_64
+#if defined TCC_TARGET_X86_64 || defined TCC_TARGET_LLVM
 # define R_DATA_32DW R_X86_64_32
 #else
 # define R_DATA_32DW R_DATA_32

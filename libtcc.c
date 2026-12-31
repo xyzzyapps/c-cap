@@ -29,7 +29,9 @@
 #include "tccasm.c"
 #include "tccelf.c"
 #include "tccrun.c"
-#ifdef TCC_TARGET_I386
+#ifdef TCC_TARGET_LLVM
+#include "targets/llvm/llvm-gen.c"
+#elif defined TCC_TARGET_I386
 #include "targets/i386/i386-gen.c"
 #include "targets/i386/i386-link.c"
 #include "targets/i386/i386-asm.c"
@@ -1139,7 +1141,10 @@ LIBTCCAPI TCCState *tcc_new(void)
     ccap_version_set(s, "linux", 1);
 #endif
 #endif
-#if defined TCC_TARGET_X86_64
+#if defined TCC_TARGET_LLVM
+    ccap_version_set(s, "X86_64", 1);
+    ccap_version_set(s, "LLVM", 1);
+#elif defined TCC_TARGET_X86_64
     ccap_version_set(s, "X86_64", 1);
 #elif defined TCC_TARGET_I386
     ccap_version_set(s, "I386", 1);
@@ -2038,21 +2043,27 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
     if (s1->do_omni && !s1->omni_helper_compiled) {
         int save_is_d = s1->is_d_lang;
         int save_trace = s1->trace_yaml;
+#ifdef CONFIG_TCC_BCHECK
         int save_bounds = s1->do_bounds_check;
+#endif
         int save_backtrace = s1->do_backtrace;
         int save_leak = s1->do_leakcheck;
         int save_omni = s1->do_omni;
         s1->omni_helper_compiled = 1;
         s1->is_d_lang = 0;
         s1->trace_yaml = 0;
+#ifdef CONFIG_TCC_BCHECK
         s1->do_bounds_check = 0;
+#endif
         s1->do_backtrace = 0;
         s1->do_leakcheck = 0;
         s1->do_omni = 0;
         tcc_compile(s1, AFF_TYPE_C, omni_helper_code, -1);
         s1->is_d_lang = save_is_d;
         s1->trace_yaml = save_trace;
+#ifdef CONFIG_TCC_BCHECK
         s1->do_bounds_check = save_bounds;
+#endif
         s1->do_backtrace = save_backtrace;
         s1->do_leakcheck = save_leak;
         s1->do_omni = save_omni;
@@ -2073,16 +2084,22 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
         s1->leakcheck_helper_compiled = 1;
         int save_is_d = s1->is_d_lang;
         int save_trace = s1->trace_yaml;
+#ifdef CONFIG_TCC_BCHECK
         int save_bounds = s1->do_bounds_check;
+#endif
         int save_backtrace = s1->do_backtrace;
         s1->is_d_lang = 0;
         s1->trace_yaml = 0;
+#ifdef CONFIG_TCC_BCHECK
         s1->do_bounds_check = 0;
+#endif
         s1->do_backtrace = 0;
         tcc_compile(s1, AFF_TYPE_C, leak_helper_code, -1);
         s1->is_d_lang = save_is_d;
         s1->trace_yaml = save_trace;
+#ifdef CONFIG_TCC_BCHECK
         s1->do_bounds_check = save_bounds;
+#endif
         s1->do_backtrace = save_backtrace;
     }
 
@@ -2090,18 +2107,24 @@ ST_FUNC int tcc_add_file_internal(TCCState *s1, const char *filename, int flags)
         s1->null_safety_helper_compiled = 1;
         int save_is_d = s1->is_d_lang;
         int save_trace = s1->trace_yaml;
+#ifdef CONFIG_TCC_BCHECK
         int save_bounds = s1->do_bounds_check;
+#endif
         int save_backtrace = s1->do_backtrace;
         int save_leak = s1->do_leakcheck;
         s1->is_d_lang = 0;
         s1->trace_yaml = 0;
+#ifdef CONFIG_TCC_BCHECK
         s1->do_bounds_check = 0;
+#endif
         s1->do_backtrace = 0;
         s1->do_leakcheck = 0;
         tcc_compile(s1, AFF_TYPE_C, null_safety_helper_code, -1);
         s1->is_d_lang = save_is_d;
         s1->trace_yaml = save_trace;
+#ifdef CONFIG_TCC_BCHECK
         s1->do_bounds_check = save_bounds;
+#endif
         s1->do_backtrace = save_backtrace;
         s1->do_leakcheck = save_leak;
     }
@@ -2767,7 +2790,9 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
         }
         optind++;
         if (strcmp(r, "run") == 0) {
-#ifdef TCC_IS_NATIVE
+#ifdef TCC_TARGET_LLVM
+            return tcc_error_noabort("LLVM IR target: run is not supported; compile to .ll and run with clang/lli");
+#elif defined TCC_IS_NATIVE
             run = "";
             x = TCC_OUTPUT_MEMORY;
             if (s->output_type)
@@ -2779,7 +2804,9 @@ PUB_FUNC int tcc_parse_args(TCCState *s, int *pargc, char ***pargv)
 #endif
         }
         if (strcmp(r, "omni") == 0) {
-#ifdef TCC_IS_NATIVE
+#ifdef TCC_TARGET_LLVM
+            return tcc_error_noabort("LLVM IR target: omni debugger is not supported yet");
+#elif defined TCC_IS_NATIVE
             s->do_omni = 1;
             run = "";
             x = TCC_OUTPUT_MEMORY;

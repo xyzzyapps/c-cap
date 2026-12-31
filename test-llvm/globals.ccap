@@ -1,0 +1,32 @@
+import core.stdc.stdio;
+import core.stdc.string;
+
+extern int later;
+int getlater() { return later; }
+int later = 77;
+
+int g = 7;
+int[4] arr = {1, 2, 3, 4};
+char* msg = "hello";
+char[8] buf = "abc";
+int* second = arr + 1;
+
+int counter()
+{
+    static int c = 0;
+    c++;
+    return c;
+}
+
+int main()
+{
+    int i;
+    int sum = 0;
+    for (i = 0; i < 4; i++)
+        sum += arr[i];
+    printf("%s g=%d sum=%d buf=%s later=%d second=%d\n",
+           msg, g, sum, &buf[0], getlater(), *second);
+    printf("counter=%d,%d strlen=%d\n",
+           counter(), counter(), cast(int) strlen(msg));
+    return 0;
+}

@@ -29,7 +29,7 @@
 #include <sys/stat.h> /* chmod() */
 #endif
 
-#if defined TCC_TARGET_X86_64
+#if defined TCC_TARGET_X86_64 || defined TCC_TARGET_LLVM
 # define REL_TYPE_DIRECT R_X86_64_64
 # define R_XXX_THUNKFIX R_X86_64_PC32
 # define R_XXX_RELATIVE R_X86_64_RELATIVE
@@ -1509,7 +1509,7 @@ static int pe_check_symbols(struct pe_info *pe)
 #else
                     p = section_ptr_add(text_section, 8);
                     write16le(p, 0x25FF);
-#ifdef TCC_TARGET_X86_64
+#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_LLVM)
                     write32le(p + 2, (DWORD)-4);
 #endif
                     put_elf_reloc(symtab_section, text_section, 
@@ -1995,7 +1995,7 @@ PUB_FUNC int tcc_get_dllexports(const char *filename, char **pp)
 }
 
 /* ------------------------------------------------------------- */
-#ifdef TCC_TARGET_X86_64
+#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_LLVM)
 static unsigned pe_add_unwind_info(TCCState *s1)
 {
     if (NULL == s1->uw_pdata) {
@@ -2133,7 +2133,7 @@ ST_FUNC void pe_add_unwind_data(unsigned start, unsigned end, unsigned stack)
 }
 #endif
 /* ------------------------------------------------------------- */
-#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64)
+#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64) || defined(TCC_TARGET_LLVM)
 #define PE_STDSYM(n,s) n
 #else
 #define PE_STDSYM(n,s) "_" n s
@@ -2229,7 +2229,7 @@ static void pe_add_runtime(TCCState *s1, struct pe_info *pe)
 ST_FUNC int pe_setsubsy(TCCState *s1, const char *arg)
 {
     static const struct subsy { const char* p; int v; } x[] = {
-#if defined(TCC_TARGET_I386) || defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64)
+#if defined(TCC_TARGET_I386) || defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64) || defined(TCC_TARGET_LLVM)
         { "native", 1 },
         { "gui", 2 },
         { "windows", 2 },
@@ -2334,7 +2334,7 @@ ST_FUNC int pe_output_file(TCCState *s1, const char *filename)
         pe.thunk = data_section;
         pe_build_imports(&pe);
         s1->run_main = pe.start_symbol;
-#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64)
+#if defined(TCC_TARGET_X86_64) || defined(TCC_TARGET_ARM64) || defined(TCC_TARGET_LLVM)
         s1->uw_pdata = find_section(s1, ".pdata");
 #endif
 #endif
